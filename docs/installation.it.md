@@ -17,13 +17,22 @@ Gli installer desktop precompilati sono pubblicati nella [**pagina GitHub Releas
         Le build alpha non sono ancora autenticate con un certificato Apple Developer a pagamento, quindi macOS Gatekeeper potrebbe bloccare il primo avvio o mostrare il messaggio *"LectureTranscriber è danneggiato e non può essere aperto"*.
 
         1. Apri il file `.dmg` e trascina **`LectureTranscriber.app`** in **`/Applications`** (*Applicazioni*).
-        2. Esegui una sola volta nel **Terminale** il comando per rimuovere l'attributo di quarantena:
+        2. Apri il **Terminale** (premi `⌘ Spazio`, scrivi `Terminale` e premi **Invio**), quindi **copia e incolla** questo comando (usa l'icona di copia a destra — fai attenzione allo **spazio** dopo `-cr` e alla singola `/`) e premi **Invio**:
 
             ```bash
             xattr -cr /Applications/LectureTranscriber.app
             ```
 
+            *(Suggerimento: invece di digitare il percorso a mano, puoi scrivere `xattr -cr ` con uno spazio finale, trascinare `LectureTranscriber.app` da **Applicazioni** dentro la finestra del Terminale e premere **Invio**.)*
+
+            Quando il comando va a buon fine, il Terminale **non stampa nulla** e torna subito al prompt.
+
         3. Avvia normalmente **LectureTranscriber** da **Applicazioni**.
+
+        ??? tip "Errori Comuni nel Terminale su macOS"
+            - **`xattr: invalid option -- /`** — Manca lo spazio tra `-cr` e `/Applications/LectureTranscriber.app` (oppure c'è una `/` di troppo, ad esempio `-cr//Applications/...`). Copia e incolla il comando esatto qui sopra con un singolo spazio dopo `-cr`.
+            - **`xattr: No such file: /Applications/LectureTranscriber.app`** — Assicurati di aver prima trascinato `LectureTranscriber.app` dal file `.dmg` dentro la cartella **Applicazioni**.
+            - **`Permission denied`** — Esegui `sudo xattr -cr /Applications/LectureTranscriber.app`, inserisci la password del tuo Mac (mentre scrivi non compariranno caratteri) e premi **Invio**.
 
 === "Linux (Ubuntu, Debian, Fedora e AppImage)"
 
@@ -73,9 +82,34 @@ LectureTranscriber richiede **`ffmpeg`** (con `ffprobe`) nel `PATH` di sistema p
 
 === "macOS (Homebrew)"
 
-    ```bash
-    brew install ffmpeg yt-dlp
-    ```
+    LectureTranscriber richiede che `ffmpeg` sia installato sul tuo Mac (devi farlo **una sola volta**). Il modo più semplice è tramite [**Homebrew**](https://brew.sh), il gestore di pacchetti standard per macOS.
+
+    1. Apri il **Terminale** (premi `⌘ Spazio`, scrivi `Terminale` e premi **Invio**).
+    2. **Copia e incolla** il comando qui sotto nel Terminale e premi **Invio**:
+
+        ```bash
+        brew install ffmpeg yt-dlp
+        ```
+
+    3. **Se il Terminale risponde `command not found: brew`** (significa che Homebrew non è ancora installato):
+
+        1. Installa **Homebrew** copiando e incollando il comando ufficiale da [brew.sh](https://brew.sh) e premendo **Invio**:
+
+            ```bash
+            /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+            ```
+
+            - Il Terminale ti chiederà la **password di accesso del Mac**. *Mentre la digiti non comparirà alcun carattere sullo schermo: è normale per motivi di sicurezza.* Digitala e premi **Invio**.
+            - Premi di nuovo **Invio** se ti viene chiesta una conferma e attendi qualche minuto il completamento dell'installazione.
+            - Al termine, se Homebrew mostra una sezione **"Next steps"** con due comandi per aggiungere `brew` al `PATH`, copia e incolla anche quelli nel Terminale.
+
+        2. Poi installa `ffmpeg` e `yt-dlp`:
+
+            ```bash
+            brew install ffmpeg yt-dlp
+            ```
+
+            *(Sui Mac Apple Silicon M1–M4, se `brew` risponde ancora `command not found`, esegui invece `/opt/homebrew/bin/brew install ffmpeg yt-dlp`. LectureTranscriber rileva automaticamente `ffmpeg` in `/opt/homebrew/bin` e `/usr/local/bin`.)*
 
 === "Windows (winget)"
 
