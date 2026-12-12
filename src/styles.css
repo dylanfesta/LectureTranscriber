@@ -332,40 +332,6 @@ code {
   flex-wrap: wrap;
 }
 
-.lang-switch-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.25rem;
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
-  padding: 0.18rem 0.25rem 0.18rem 0.55rem;
-  border-radius: 999px;
-  font-size: 0.78rem;
-  color: var(--text-muted);
-}
-
-.lang-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-family: inherit;
-  font-size: 0.76rem;
-  font-weight: 700;
-  padding: 0.2rem 0.5rem;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.lang-btn:hover {
-  color: var(--text);
-}
-
-.lang-btn.active {
-  background: var(--primary);
-  color: var(--primary-contrast);
-}
-
 .auth-status-box {
   display: inline-flex;
   align-items: center;
@@ -408,6 +374,55 @@ code {
   scrollbar-width: thin;
 }
 
+.requirements-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+  padding: 0.65rem 1.35rem;
+  background: var(--warn-soft);
+  border-bottom: 1px solid var(--warn);
+  color: var(--text);
+  font-size: 0.84rem;
+  flex-shrink: 0;
+}
+
+.requirements-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.requirements-banner-body strong {
+  color: var(--warn);
+  font-size: 0.86rem;
+}
+
+.requirements-banner-body p {
+  margin: 0;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+.requirements-banner-body code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  padding: 0.08rem 0.35rem;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+
+.requirements-banner-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-shrink: 0;
+}
+
 .project-tabs-list {
   display: inline-flex;
   align-items: stretch;
@@ -443,10 +458,60 @@ code {
   background: var(--primary-soft-subtle);
 }
 
+.project-tab.is-renaming {
+  max-width: 340px;
+}
+
 .project-tab-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.project-tab-rename-input {
+  width: 175px;
+  min-width: 110px;
+  max-width: 240px;
+  padding: 0.14rem 0.4rem;
+  border: 1px solid var(--primary);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  line-height: 1.25;
+  outline: none;
+}
+
+.project-tab-rename-input:focus {
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.tab-edit-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: background 0.14s, color 0.14s;
+}
+
+.tab-edit-btn:hover {
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.tab-edit-btn:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
 }
 
 .tab-kind-pill {
@@ -547,8 +612,7 @@ code {
 .input:focus-visible,
 .select:focus-visible,
 textarea:focus-visible,
-.project-tab:focus-visible,
-.lang-btn:focus-visible {
+.project-tab:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }

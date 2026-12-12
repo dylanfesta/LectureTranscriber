@@ -7,7 +7,7 @@
 window.LECTURE_I18N = {
   en: {
     app_subtitle: "Multi-Tab AI Lecture Transcription, Synced Player & Slide-Section Summaries",
-    ui_lang_label: "UI",
+    ui_language_label: "Interface Language",
     theme_button: "Options",
     projects_library_btn: "Projects",
     api_key_locked: "API Key Locked",
@@ -255,12 +255,23 @@ window.LECTURE_I18N = {
     toast_copied: "Copied to clipboard!",
     toast_summary_ready: "Lecture section summary updated!",
     rename_tab_prompt: "Rename lecture project:",
+    rename_tab_btn_title: "Rename lecture",
+    rename_tab_input_aria: "Lecture name",
+    close_tab_aria: "Close tab",
+    req_ffmpeg_missing_title: "FFmpeg is required to process lectures",
+    req_ffmpeg_missing_desc_prefix: "Missing system tool(s):",
+    req_ffmpeg_missing_desc_body: "LectureTranscriber uses FFmpeg to extract and chunk audio from YouTube links, videos, and audio files. Install it, then click Re-check:",
+    req_recheck_btn: "↻ Re-check",
+    req_ffmpeg_download_link: "Download FFmpeg ↗",
+    toast_ffmpeg_ok: "FFmpeg detected — ready to transcribe lectures.",
+    toast_ffmpeg_still_missing: "FFmpeg / ffprobe still not found on PATH.",
+    toast_ffmpeg_required: "Please install FFmpeg (ffmpeg & ffprobe) before transcribing a lecture.",
     confirm_delete_project: "Permanently delete this lecture project and its local extracted media?"
   },
 
   it: {
     app_subtitle: "Trascrizione Lezioni AI Multi-Scheda, Player Sincronizzato e Riassunti per Sezioni",
-    ui_lang_label: "UI",
+    ui_language_label: "Lingua dell'Interfaccia",
     theme_button: "Opzioni",
     projects_library_btn: "Progetti",
     api_key_locked: "Chiave API Bloccata",
@@ -508,6 +519,17 @@ window.LECTURE_I18N = {
     toast_copied: "Copiato negli appunti!",
     toast_summary_ready: "Riassunto per sezioni aggiornato!",
     rename_tab_prompt: "Rinomina il progetto della lezione:",
+    rename_tab_btn_title: "Rinomina lezione",
+    rename_tab_input_aria: "Nome della lezione",
+    close_tab_aria: "Chiudi scheda",
+    req_ffmpeg_missing_title: "FFmpeg è necessario per elaborare le lezioni",
+    req_ffmpeg_missing_desc_prefix: "Strumento/i di sistema mancante/i:",
+    req_ffmpeg_missing_desc_body: "LectureTranscriber usa FFmpeg per estrarre e dividere l'audio da link YouTube, video e file audio. Installalo e poi clicca Ricontrolla:",
+    req_recheck_btn: "↻ Ricontrolla",
+    req_ffmpeg_download_link: "Scarica FFmpeg ↗",
+    toast_ffmpeg_ok: "FFmpeg rilevato — pronto per trascrivere le lezioni.",
+    toast_ffmpeg_still_missing: "FFmpeg / ffprobe non ancora trovato nel PATH.",
+    toast_ffmpeg_required: "Installa FFmpeg (ffmpeg e ffprobe) prima di trascrivere una lezione.",
     confirm_delete_project: "Eliminare definitivamente questo progetto e i relativi file audio/video estratti?"
   }
 };

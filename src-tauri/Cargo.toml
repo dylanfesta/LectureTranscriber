@@ -1,6 +1,6 @@
 [package]
 name = "lecture-transcriber"
-version = "0.1.0-alpha.2"
+version = "0.1.0-alpha.3"
 license = "CC0-1.0"
 repository = "https://github.com/dylanfesta/LectureTranscriber"
 description = "Multi-tab Tauri v2 lecture transcription, synced player, and slide-section summarizer via OpenRouter & Speech-to-Text APIs"

@@ -195,13 +195,36 @@ assert.equal(
 const ampSafeSearch = core.renderSafeMarkdownInline("Fisica & Matematica", "amp");
 assert.equal(ampSafeSearch, "Fisica &amp; Matematica");
 
-// 10. Verify simplified API Key dialog structure & Options stored-key deletion controls
+// 10. Verify simplified API Key dialog structure, first-open/Options language menus & stored-key deletion controls
 assert.ok(
   indexHtml.includes('<dialog id="auth-dialog" class="modal-dialog"'),
   "#auth-dialog should use compact modal-dialog width instead of modal-dialog-lg"
 );
+const headerMatch = indexHtml.match(/<header[^>]*class="app-header"[^>]*>([\s\S]*?)<\/header>/);
+assert.ok(headerMatch, "Missing <header class=\"app-header\"> in src/index.html");
+assert.ok(
+  !headerMatch[1].includes("lang-switch-pill") && !headerMatch[1].includes("data-set-ui-lang"),
+  "Top header must not contain the UI language switcher (moved to first-open setup and Options)"
+);
+const saveKeyFormMatch = indexHtml.match(/<form[^>]*id="form-save-key"[^>]*>([\s\S]*?)<\/form>/);
+assert.ok(saveKeyFormMatch, "Missing <form id=\"form-save-key\"> in src/index.html");
+assert.ok(
+  saveKeyFormMatch[1].includes('id="auth-first-open-lang-group"') &&
+    saveKeyFormMatch[1].includes('id="btn-auth-ui-lang-en"') &&
+    saveKeyFormMatch[1].includes('id="btn-auth-ui-lang-it"'),
+  "First-open API key form (#form-save-key) must contain the interface language selector"
+);
 for (const requiredId of [
+  "requirements-warning-banner",
+  "btn-recheck-requirements",
+  "link-ffmpeg-download",
   "auth-inline-error",
+  "auth-first-open-lang-group",
+  "btn-auth-ui-lang-en",
+  "btn-auth-ui-lang-it",
+  "options-ui-lang-group",
+  "btn-ui-lang-en",
+  "btn-ui-lang-it",
   "form-unlock-key",
   "auth-status-panel",
   "form-save-key",
@@ -347,6 +370,9 @@ const appearanceDlgMatch = indexHtml.match(
 assert.ok(appearanceDlgMatch, "Missing <dialog id=\"appearance-dialog\"> in src/index.html");
 const appearanceDlgHtml = appearanceDlgMatch[1];
 for (const requiredAboutId of [
+  "options-ui-lang-group",
+  "btn-ui-lang-en",
+  "btn-ui-lang-it",
   "options-about-card",
   "options-about-heading",
   "options-about-license-badge",

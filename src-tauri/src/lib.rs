@@ -20,9 +20,10 @@ use crate::llm_processor::{
     clean_transcript_sentences, summarize_lecture_sections, LlmRequestConfig,
 };
 use crate::media_pipeline::{
-    download_youtube_media_with_options, ensure_browser_playable_media, export_video_frame_png,
-    extract_speech_audio_and_chunks, normalize_youtube_cookies_browser, probe_media_file,
-    validate_youtube_url, MediaBinaries, YoutubeDownloadOptions, DEFAULT_AUDIO_CHUNK_MAX_SECS,
+    check_system_requirements, download_youtube_media_with_options, ensure_browser_playable_media,
+    export_video_frame_png, extract_speech_audio_and_chunks, normalize_youtube_cookies_browser,
+    probe_media_file, validate_youtube_url, MediaBinaries, YoutubeDownloadOptions,
+    DEFAULT_AUDIO_CHUNK_MAX_SECS,
 };
 use crate::os_dialogs::{pick_open_media_file, pick_save_file, DialogOutcome};
 use crate::stt_client::{
@@ -375,6 +376,7 @@ pub async fn execute_project_pipeline(
         .map_err(|e| format!("Failed to create project directory: {e}"))?;
 
     // Stage 1: Acquire Source Media (YouTube download or local file verification)
+    let runtime_bins = state.media_bins.resolved_for_runtime();
     let mut detected_title: Option<String> = None;
     let raw_media_path: PathBuf = if project.source_type == "youtube" {
         emit_progress_helper(
@@ -396,7 +398,7 @@ pub async fn execute_project_pipeline(
             release_base_url: None,
         };
         let yt_res = download_youtube_media_with_options(
-            &state.media_bins,
+            &runtime_bins,
             &project.source_input,
             &project_dir,
             &yt_opts,
@@ -436,11 +438,11 @@ pub async fn execute_project_pipeline(
         "Inspecting media streams & extracting 16 kHz speech audio trace...",
         "",
     );
-    let probe = probe_media_file(&state.media_bins, &raw_media_path, cancel_flag).await?;
+    let probe = probe_media_file(&runtime_bins, &raw_media_path, cancel_flag).await?;
     let media_kind = if probe.has_video { "video" } else { "audio" };
 
     let playable_path = ensure_browser_playable_media(
-        &state.media_bins,
+        &runtime_bins,
         &raw_media_path,
         &probe,
         &project_dir,
@@ -449,7 +451,7 @@ pub async fn execute_project_pipeline(
     .await?;
 
     let (extracted_audio_path, chunks) = extract_speech_audio_and_chunks(
-        &state.media_bins,
+        &runtime_bins,
         &raw_media_path,
         probe.duration_sec,
         &project_dir,
@@ -799,6 +801,7 @@ pub async fn dispatch_api_request(
         let auth = state.auth_status_json().map_err(|e| (500, e))?;
         let open_projects = state.db.list_projects(true).map_err(|e| (500, e))?;
         let all_projects = state.db.list_projects(false).map_err(|e| (500, e))?;
+        let requirements = check_system_requirements(&state.media_bins);
         let llm_models: Vec<Value> = LLM_MODELS
             .iter()
             .map(|(id, label)| json!({ "id": id, "label": label }))
@@ -811,6 +814,7 @@ pub async fn dispatch_api_request(
             "exports_dir": state.exports_dir().to_string_lossy(),
             "settings": settings,
             "auth": auth,
+            "requirements": requirements,
             "providers": STT_PROVIDERS,
             "stt_models": STT_MODELS,
             "llm_models": llm_models,
@@ -818,6 +822,11 @@ pub async fn dispatch_api_request(
             "open_projects": open_projects,
             "all_projects": all_projects,
         }));
+    }
+
+    if path == "/api/requirements" && method_upper == "GET" {
+        let requirements = check_system_requirements(&state.media_bins);
+        return Ok(json!({ "requirements": requirements }));
     }
 
     // 2. Settings Endpoints
@@ -1647,9 +1656,10 @@ pub async fn dispatch_api_request(
                     return Ok(json!({ "saved": false, "cancelled": true }));
                 };
 
+                let runtime_bins = state.media_bins.resolved_for_runtime();
                 let video_path = PathBuf::from(&project.playback_media_path);
                 let saved_png = export_video_frame_png(
-                    &state.media_bins,
+                    &runtime_bins,
                     &video_path,
                     timestamp_sec,
                     project.duration_sec,
@@ -3881,6 +3891,37 @@ fn main() {
             .unwrap();
         assert_eq!(recovered["has_saved_key"], false);
         assert!(!state.crypto.get_secret_path().exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_bootstrap_and_requirements_detect_missing_ffmpeg() {
+        let dir = create_temp_dir("requirements_check");
+        let mut state = AppState::new(Some(dir.clone())).expect("init app state");
+
+        // Default environment has ffmpeg & ffprobe installed
+        let boot_ok = dispatch_api_request(&state, "GET", "/api/bootstrap", None)
+            .await
+            .unwrap();
+        assert_eq!(boot_ok["requirements"]["ffmpeg_ok"], true);
+        assert_eq!(boot_ok["requirements"]["ffprobe_ok"], true);
+
+        // Point ffmpeg & ffprobe to non-existent paths -> must report false immediately on open & recheck
+        state.media_bins.ffmpeg = "/nonexistent/path/ffmpeg".to_string();
+        state.media_bins.ffprobe = "/nonexistent/path/ffprobe".to_string();
+
+        let boot_missing = dispatch_api_request(&state, "GET", "/api/bootstrap", None)
+            .await
+            .unwrap();
+        assert_eq!(boot_missing["requirements"]["ffmpeg_ok"], false);
+        assert_eq!(boot_missing["requirements"]["ffprobe_ok"], false);
+
+        let recheck = dispatch_api_request(&state, "GET", "/api/requirements", None)
+            .await
+            .unwrap();
+        assert_eq!(recheck["requirements"]["ffmpeg_ok"], false);
+        assert_eq!(recheck["requirements"]["ffprobe_ok"], false);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

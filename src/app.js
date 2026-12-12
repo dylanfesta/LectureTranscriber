@@ -388,6 +388,13 @@ if (typeof document !== "undefined") {
       unlocked_keys: [],
       stored_providers: [],
     },
+    requirements: {
+      ffmpeg_ok: true,
+      ffprobe_ok: true,
+      ffmpeg_path: null,
+      ffprobe_path: null,
+      platform: "linux",
+    },
     authModalView: "save", // "unlock" | "status" | "save" | "reset_password"
     authProviderBeforeSave: null,
     authSttModelBeforeSave: null,
@@ -415,6 +422,7 @@ if (typeof document !== "undefined") {
     activeSectionId: null,
     editingSentenceId: null,
     editingSectionId: null,
+    renamingProjectId: null,
     editorSessionId: 0,
     suppressScrollPaneUntil: { pane: null, until: 0 },
     loadedMediaProjectId: null,
@@ -488,8 +496,11 @@ if (typeof document !== "undefined") {
      -------------------------------------------------------------------------- */
   function applyTranslations() {
     document.documentElement.setAttribute("lang", state.uiLang);
-    document.getElementById("btn-ui-lang-en")?.classList.toggle("active", state.uiLang === "en");
-    document.getElementById("btn-ui-lang-it")?.classList.toggle("active", state.uiLang === "it");
+    document.querySelectorAll("[data-set-ui-lang]").forEach((btn) => {
+      const isSelected = btn.getAttribute("data-set-ui-lang") === state.uiLang;
+      btn.classList.toggle("active", isSelected);
+      btn.setAttribute("aria-pressed", String(isSelected));
+    });
 
     document.querySelectorAll("[data-i18n]").forEach((el) => {
       const key = el.getAttribute("data-i18n");
@@ -545,6 +556,8 @@ if (typeof document !== "undefined") {
     renderAuthStatusHeader();
     renderAuthDialogView(state.authModalView);
     renderActivePlayerPlayButton();
+    renderProjectTabs();
+    renderRequirementsBanner();
   }
 
   async function setUiLanguage(lang) {
@@ -1123,6 +1136,7 @@ if (typeof document !== "undefined") {
       saveDesc.textContent = hasExisting ? t("auth_save_desc_add") : t("auth_save_desc_initial");
     }
     document.getElementById("btn-save-back")?.classList.toggle("hidden", !hasExisting);
+    document.getElementById("auth-first-open-lang-group")?.classList.toggle("hidden", hasExisting);
 
     syncSaveKeyPasswordFieldVisibility();
     syncProviderInputsToUi(
@@ -1559,6 +1573,48 @@ if (typeof document !== "undefined") {
     return "AUD";
   }
 
+  function getFfmpegInstallHint(platform) {
+    if (platform === "macos") return "brew install ffmpeg";
+    if (platform === "windows") return "winget install Gyan.FFmpeg";
+    return "sudo apt install ffmpeg / sudo dnf install ffmpeg / sudo pacman -S ffmpeg";
+  }
+
+  function renderRequirementsBanner() {
+    const banner = document.getElementById("requirements-warning-banner");
+    const descEl = document.getElementById("requirements-banner-desc");
+    if (!banner) return;
+    const req = state.requirements || {};
+    const missing = [];
+    if (req.ffmpeg_ok === false) missing.push("ffmpeg");
+    if (req.ffprobe_ok === false) missing.push("ffprobe");
+    if (missing.length === 0) {
+      banner.classList.add("hidden");
+      return;
+    }
+    if (descEl) {
+      const cmdHint = getFfmpegInstallHint(req.platform);
+      descEl.innerHTML = `${escapeHtml(t("req_ffmpeg_missing_desc_prefix"))} <code>${escapeHtml(missing.join(", "))}</code>. ${escapeHtml(t("req_ffmpeg_missing_desc_body"))} <code>${escapeHtml(cmdHint)}</code>`;
+    }
+    banner.classList.remove("hidden");
+  }
+
+  async function recheckSystemRequirements(showFeedback = true) {
+    try {
+      const res = await apiFetch("/api/requirements");
+      if (res && res.requirements) {
+        state.requirements = res.requirements;
+      }
+      renderRequirementsBanner();
+      const ok = Boolean(state.requirements.ffmpeg_ok && state.requirements.ffprobe_ok);
+      if (showFeedback) {
+        showToast(ok ? t("toast_ffmpeg_ok") : t("toast_ffmpeg_still_missing"), ok ? "success" : "error");
+      }
+      return ok;
+    } catch (_e) {
+      return Boolean(state.requirements.ffmpeg_ok && state.requirements.ffprobe_ok);
+    }
+  }
+
   function renderProjectTabs() {
     const listEl = document.getElementById("project-tabs-list");
     const newBtn = document.getElementById("btn-new-lecture-tab");
@@ -1566,11 +1622,26 @@ if (typeof document !== "undefined") {
     if (countBadge) countBadge.textContent = String(state.allProjects.length);
     if (!listEl) return;
 
+    let preservedRename = null;
+    if (state.renamingProjectId !== null) {
+      const existingInp = document.getElementById(`tab-rename-input-${state.renamingProjectId}`);
+      if (existingInp) {
+        preservedRename = {
+          projectId: state.renamingProjectId,
+          value: existingInp.value,
+          selStart: existingInp.selectionStart,
+          selEnd: existingInp.selectionEnd,
+          hadFocus: document.activeElement === existingInp,
+        };
+      }
+    }
+
     listEl.innerHTML = "";
     for (const proj of state.openProjects) {
       const isActive = state.activeTab === proj.id;
+      const isRenaming = state.renamingProjectId === proj.id;
       const btn = document.createElement("div");
-      btn.className = `project-tab${isActive ? " active" : ""}`;
+      btn.className = `project-tab${isActive ? " active" : ""}${isRenaming ? " is-renaming" : ""}`;
       btn.setAttribute("role", "tab");
       btn.setAttribute("tabindex", "0");
       btn.setAttribute("aria-selected", isActive ? "true" : "false");
@@ -1580,28 +1651,119 @@ if (typeof document !== "undefined") {
           ? `<span class="tab-spinner" aria-hidden="true"></span>`
           : `<span class="tab-kind-pill">${escapeHtml(sourceBadgeText(proj.source_type))}</span>`;
 
-      btn.innerHTML = `
-        ${statusHtml}
-        <span class="project-tab-title" title="${escapeGtkText(proj.title)}">${escapeHtml(proj.title)}</span>
-        <button type="button" class="tab-close-btn" data-close-tab="${proj.id}" aria-label="Close tab">×</button>
-      `;
+      if (isRenaming) {
+        btn.innerHTML = `
+          ${statusHtml}
+          <input
+            type="text"
+            class="project-tab-rename-input"
+            id="tab-rename-input-${proj.id}"
+            aria-label="${escapeGtkText(t("rename_tab_input_aria"))}"
+          />
+          <button type="button" class="tab-close-btn" data-close-tab="${proj.id}" aria-label="${escapeGtkText(t("close_tab_aria"))}">×</button>
+        `;
+
+        const inp = btn.querySelector(`#tab-rename-input-${proj.id}`);
+        if (inp) {
+          inp.value =
+            preservedRename && preservedRename.projectId === proj.id
+              ? preservedRename.value
+              : proj.title;
+
+          let settled = false;
+          const finishSave = () => {
+            if (settled) return;
+            settled = true;
+            commitTabRename(proj.id, inp.value);
+          };
+          const finishCancel = () => {
+            if (settled) return;
+            settled = true;
+            cancelTabRename();
+          };
+
+          inp.addEventListener("click", (ev) => ev.stopPropagation());
+          inp.addEventListener("dblclick", (ev) => ev.stopPropagation());
+          inp.addEventListener("keydown", (ev) => {
+            ev.stopPropagation();
+            if (ev.key === "Enter") {
+              ev.preventDefault();
+              finishSave();
+            } else if (ev.key === "Escape") {
+              ev.preventDefault();
+              finishCancel();
+            }
+          });
+          inp.addEventListener("blur", () => {
+            finishSave();
+          });
+
+          setTimeout(() => {
+            if (!inp.isConnected) return;
+            if (preservedRename && preservedRename.projectId === proj.id) {
+              if (preservedRename.hadFocus) {
+                inp.focus();
+                if (
+                  typeof preservedRename.selStart === "number" &&
+                  typeof preservedRename.selEnd === "number"
+                ) {
+                  inp.setSelectionRange(preservedRename.selStart, preservedRename.selEnd);
+                }
+              }
+            } else {
+              inp.focus();
+              inp.select();
+            }
+          }, 0);
+        }
+      } else {
+        const editBtnHtml = isActive
+          ? `<button type="button" class="tab-edit-btn" data-edit-tab="${proj.id}" title="${escapeGtkText(t("rename_tab_btn_title"))}" aria-label="${escapeGtkText(t("rename_tab_btn_title"))}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.5 2.5a1.8 1.8 0 0 1 2.5 2.5L5.5 13.5 2 14.5l1-3.5L11.5 2.5z"/></svg></button>`
+          : "";
+        btn.innerHTML = `
+          ${statusHtml}
+          <span class="project-tab-title" title="${escapeGtkText(proj.title)}">${escapeHtml(proj.title)}</span>
+          ${editBtnHtml}
+          <button type="button" class="tab-close-btn" data-close-tab="${proj.id}" aria-label="${escapeGtkText(t("close_tab_aria"))}">×</button>
+        `;
+      }
 
       btn.addEventListener("click", (ev) => {
-        if (ev.target.closest("[data-close-tab]")) return;
+        if (
+          ev.target.closest("[data-close-tab]") ||
+          ev.target.closest("[data-edit-tab]") ||
+          ev.target.closest(".project-tab-rename-input")
+        ) {
+          return;
+        }
         switchToTab(proj.id);
       });
       btn.addEventListener("dblclick", (ev) => {
-        if (ev.target.closest("[data-close-tab]")) return;
-        promptRenameProject(proj.id);
+        if (
+          ev.target.closest("[data-close-tab]") ||
+          ev.target.closest("[data-edit-tab]") ||
+          ev.target.closest(".project-tab-rename-input")
+        ) {
+          return;
+        }
+        startTabRename(proj.id);
       });
       btn.addEventListener("keydown", (ev) => {
+        if (ev.target.closest(".project-tab-rename-input")) return;
         if (ev.key === "Enter" || ev.key === " ") {
           ev.preventDefault();
           switchToTab(proj.id);
         }
       });
+      btn.querySelector("[data-edit-tab]")?.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        startTabRename(proj.id);
+      });
       btn.querySelector("[data-close-tab]")?.addEventListener("click", (ev) => {
         ev.stopPropagation();
+        if (state.renamingProjectId === proj.id) {
+          state.renamingProjectId = null;
+        }
         closeProjectTab(proj.id);
       });
 
@@ -1664,6 +1826,7 @@ if (typeof document !== "undefined") {
       pauseAndSaveCurrentPlayer();
       state.editingSentenceId = null;
       state.editingSectionId = null;
+      state.renamingProjectId = null;
       state.editorSessionId = ++editorSessionSeq;
       state.activeSentenceId = null;
       state.activeSectionId = null;
@@ -3146,15 +3309,32 @@ if (typeof document !== "undefined") {
     }
   }
 
-  async function promptRenameProject(projectId) {
+  function startTabRename(projectId) {
+    state.renamingProjectId = projectId;
+    renderProjectTabs();
+  }
+
+  function cancelTabRename() {
+    if (state.renamingProjectId === null) return;
+    state.renamingProjectId = null;
+    renderProjectTabs();
+  }
+
+  async function commitTabRename(projectId, rawTitle) {
+    state.renamingProjectId = null;
     const bundle = state.projectBundles.get(projectId);
-    const currentTitle = bundle?.project.title || "";
-    const next = window.prompt(t("rename_tab_prompt"), currentTitle);
-    if (!next || !next.trim() || next.trim() === currentTitle) return;
+    const openProj = state.openProjects.find((p) => p.id === projectId);
+    const allProj = state.allProjects.find((p) => p.id === projectId);
+    const currentTitle = bundle?.project.title || openProj?.title || allProj?.title || "";
+    const nextTitle = String(rawTitle || "").trim();
+    if (!nextTitle || nextTitle === currentTitle) {
+      renderProjectTabs();
+      return;
+    }
     try {
       const res = await apiFetch(`/api/projects/${projectId}`, {
         method: "PUT",
-        body: JSON.stringify({ title: next.trim() }),
+        body: JSON.stringify({ title: nextTitle }),
       });
       if (bundle) bundle.project = res.project;
       const oIdx = state.openProjects.findIndex((p) => p.id === projectId);
@@ -3162,8 +3342,16 @@ if (typeof document !== "undefined") {
       const aIdx = state.allProjects.findIndex((p) => p.id === projectId);
       if (aIdx >= 0) state.allProjects[aIdx] = res.project;
       renderProjectTabs();
-      if (state.activeTab === projectId) renderCurrentProjectView();
+      if (state.activeTab === projectId) {
+        const wsTitle = document.getElementById("workspace-project-title");
+        if (wsTitle) wsTitle.textContent = res.project.title;
+        const audioTitle = document.getElementById("audio-stage-title");
+        if (audioTitle) audioTitle.textContent = res.project.title;
+        const loadingTitle = document.getElementById("loading-project-title");
+        if (loadingTitle) loadingTitle.textContent = res.project.title;
+      }
     } catch (err) {
+      renderProjectTabs();
       showToast(err.message, "error");
     }
   }
@@ -3409,8 +3597,12 @@ if (typeof document !== "undefined") {
     }
 
     // UI Language Switch
-    document.getElementById("btn-ui-lang-en")?.addEventListener("click", () => setUiLanguage("en"));
-    document.getElementById("btn-ui-lang-it")?.addEventListener("click", () => setUiLanguage("it"));
+    document.querySelectorAll("[data-set-ui-lang]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lang = btn.getAttribute("data-set-ui-lang");
+        if (lang) setUiLanguage(lang);
+      });
+    });
 
     // Header modals
     document.getElementById("btn-open-appearance")?.addEventListener("click", () => {
@@ -3644,8 +3836,26 @@ if (typeof document !== "undefined") {
     });
 
     // Submit New Lecture Form
+    document.getElementById("btn-recheck-requirements")?.addEventListener("click", async (ev) => {
+      const btn = ev.currentTarget;
+      if (btn) btn.disabled = true;
+      try {
+        await recheckSystemRequirements(true);
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    });
+
     document.getElementById("new-lecture-form")?.addEventListener("submit", async (ev) => {
       ev.preventDefault();
+      if (!state.requirements.ffmpeg_ok || !state.requirements.ffprobe_ok) {
+        const nowOk = await recheckSystemRequirements(false);
+        if (!nowOk) {
+          showToast(t("toast_ffmpeg_required"), "error");
+          document.getElementById("requirements-warning-banner")?.scrollIntoView({ block: "nearest" });
+          return;
+        }
+      }
       const targetProvider = state.settings.stt_provider || "openrouter";
       if (!isProviderUnlocked(targetProvider)) {
         showToast(t("toast_unlock_required"), "error");
@@ -4237,6 +4447,9 @@ if (typeof document !== "undefined") {
       state.exportsDir = boot.exports_dir || "~/LectureTranscriber/exports";
       state.settings = boot.settings || {};
       state.auth = boot.auth || state.auth;
+      if (boot.requirements) {
+        state.requirements = boot.requirements;
+      }
       state.providers = boot.providers || [];
       state.sttModels = boot.stt_models || [];
       state.llmModels = boot.llm_models || [];

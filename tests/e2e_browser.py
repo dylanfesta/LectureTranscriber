@@ -341,7 +341,29 @@ def main():
                 label="bootstrap options loaded",
             )
 
-            # A. Test EN <-> IT UI language switcher, min-section options (60..300s default 120s) & theme/typography modal
+            # A0. Verify language selection is removed from top header and present on first open (#auth-dialog)
+            first_open_lang_info = client.execute_js(
+                "const headerHasLang = Boolean(document.querySelector('header.app-header [data-set-ui-lang], header.app-header .lang-switch-pill'));"
+                "const authDlg = document.getElementById('auth-dialog');"
+                "const firstOpenLangGroup = document.getElementById('auth-first-open-lang-group');"
+                "const visibleOnFirstOpen = Boolean(authDlg && authDlg.open && firstOpenLangGroup && !firstOpenLangGroup.classList.contains('hidden'));"
+                "document.getElementById('btn-auth-ui-lang-it').click();"
+                "const itAuthTitle = document.getElementById('auth-modal-title').textContent.trim();"
+                "const itOptionsBtnSynced = document.getElementById('btn-ui-lang-it').classList.contains('active') && document.getElementById('btn-ui-lang-it').getAttribute('aria-pressed') === 'true';"
+                "document.getElementById('btn-auth-ui-lang-en').click();"
+                "const enAuthTitle = document.getElementById('auth-modal-title').textContent.trim();"
+                "authDlg.close();"
+                "return { headerHasLang, visibleOnFirstOpen, itAuthTitle, itOptionsBtnSynced, enAuthTitle };"
+            )
+            assert first_open_lang_info == {
+                "headerHasLang": False,
+                "visibleOnFirstOpen": True,
+                "itAuthTitle": "Inserisci Chiave API",
+                "itOptionsBtnSynced": True,
+                "enAuthTitle": "Enter API Key",
+            }, f"First-open language selector check failed: {first_open_lang_info}"
+
+            # A. Test EN <-> IT UI language switcher in Options, min-section options (60..300s default 120s) & theme/typography modal
             min_sec_info = client.execute_js(
                 "const sel = document.getElementById('select-min-section-sec');"
                 "return { val: sel.value, opts: Array.from(sel.options).map(o => o.value) };"
@@ -556,16 +578,12 @@ def main():
             assert min_win_info == {"reachable": True, "noHorizOverflow": True}, f"960x660 Options scroll check failed: {min_win_info}"
             client.command("WebDriver:SetWindowRect", {"width": 1480, "height": 930})
 
-            it_heading = client.execute_js(
-                "document.getElementById('btn-ui-lang-it').click();"
-                "return document.querySelector('#view-setup h2').textContent.trim();"
-            )
-            assert it_heading == "Trascrivi una Nuova Lezione", f"Expected Italian heading, got {it_heading!r}"
-
             theme_attrs = client.execute_js(
                 "document.getElementById('btn-open-appearance').click();"
                 "const dlg = document.getElementById('appearance-dialog');"
                 "const wasOpen = dlg.open;"
+                "document.getElementById('btn-ui-lang-it').click();"
+                "const itHeading = document.querySelector('#view-setup h2').textContent.trim();"
                 "const itFitsDefaultWindow = dlg.scrollHeight <= dlg.clientHeight + 2;"
                 "const itNoHorizOverflow = dlg.scrollWidth <= dlg.clientWidth + 1;"
                 "const itBadge = document.getElementById('options-about-license-badge').textContent.trim();"
@@ -580,9 +598,10 @@ def main():
                 "document.querySelector('[data-set-size=\"lg\"]').click();"
                 "dlg.close();"
                 "const r = document.documentElement;"
-                "return { wasOpen, itFitsDefaultWindow, itNoHorizOverflow, theme: r.getAttribute('data-theme'), palette: r.getAttribute('data-color-theme'), font: r.getAttribute('data-lecture-font'), size: r.getAttribute('data-lecture-font-size'), itBadge, itDesc, itThanks, itRepoText, itDocsHref, itDocsText };"
+                "return { wasOpen, itHeading, itFitsDefaultWindow, itNoHorizOverflow, theme: r.getAttribute('data-theme'), palette: r.getAttribute('data-color-theme'), font: r.getAttribute('data-lecture-font'), size: r.getAttribute('data-lecture-font-size'), itBadge, itDesc, itThanks, itRepoText, itDocsHref, itDocsText };"
             )
             assert theme_attrs["wasOpen"] is True
+            assert theme_attrs["itHeading"] == "Trascrivi una Nuova Lezione", f"Expected Italian heading from Options language toggle, got {theme_attrs}"
             assert theme_attrs["itFitsDefaultWindow"] is True, f"Expected Italian #appearance-dialog to fit above fold at 1480x930: {theme_attrs}"
             assert theme_attrs["itNoHorizOverflow"] is True, f"Unexpected horizontal overflow in Italian #appearance-dialog: {theme_attrs}"
             assert theme_attrs["theme"] == "light"
@@ -633,6 +652,16 @@ def main():
                 "return document.getElementById('auth-status-dot').classList.contains('unlocked') && !document.getElementById('auth-dialog').open;"
             )
             assert unlocked is True, "Auth dialog should save session key, mark unlocked, and close"
+
+            # Verify first-open language selector is hidden once a key exists (language now lives in Options)
+            lang_hidden_after_setup = client.execute_js(
+                "document.getElementById('btn-open-auth').click();"
+                "document.getElementById('btn-status-goto-save').click();"
+                "const hidden = document.getElementById('auth-first-open-lang-group').classList.contains('hidden');"
+                "document.getElementById('auth-dialog').close();"
+                "return hidden;"
+            )
+            assert lang_hidden_after_setup is True, "First-open language selector should hide in Add/Update Key once a key exists"
 
             # C. Submit Tab 1 (Italian Video Lecture with MAI-Transcribe 2.5 + Clean & Summarize)
             client.execute_js(
@@ -888,6 +917,61 @@ def main():
                 "tab1RestoredSearch": "Fisica",
             }, f"Per-tab search isolation or code-span search highlight failed: {search_isolation!r}"
 
+            # E2. Verify active-tab edit button & inline lecture rename (Escape cancel + Enter save)
+            tab_rename_info = client.execute_async_js(
+                """
+                const [done] = arguments;
+                (async () => {
+                  // Click Tab 2 so it becomes active; edit button must appear ONLY on active tab
+                  document.querySelectorAll('.project-tab')[1].click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const tabs = document.querySelectorAll('.project-tab');
+                  const tab1HasEdit = Boolean(tabs[0].querySelector('.tab-edit-btn'));
+                  const tab2EditBtn = tabs[1].querySelector('.tab-edit-btn');
+                  const tab2HasEdit = Boolean(tab2EditBtn);
+
+                  // Click edit button -> inline input opens; Escape cancels without changing title
+                  tab2EditBtn.click();
+                  await new Promise(r => setTimeout(r, 40));
+                  const inpEsc = document.querySelector('.project-tab.active .project-tab-rename-input');
+                  const openedWithTitle = inpEsc ? inpEsc.value : '';
+                  if (inpEsc) {
+                    inpEsc.value = 'Should Not Save';
+                    inpEsc.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                  }
+                  await new Promise(r => setTimeout(r, 60));
+                  const titleAfterEsc = document.querySelectorAll('.project-tab')[1].querySelector('.project-tab-title')?.textContent.trim();
+
+                  // Click edit button again -> type new title and press Enter to save
+                  document.querySelectorAll('.project-tab')[1].querySelector('.tab-edit-btn').click();
+                  await new Promise(r => setTimeout(r, 40));
+                  const inpSave = document.querySelector('.project-tab.active .project-tab-rename-input');
+                  inpSave.value = 'Analisi Matematica — Rinominata';
+                  inpSave.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                  await new Promise(r => setTimeout(r, 180));
+
+                  const tab2TitleAfterSave = document.querySelectorAll('.project-tab')[1].querySelector('.project-tab-title')?.textContent.trim();
+                  const wsTitleAfterSave = document.getElementById('workspace-project-title')?.textContent.trim();
+                  done({
+                    tab1HasEdit,
+                    tab2HasEdit,
+                    openedWithTitle,
+                    titleAfterEsc,
+                    tab2TitleAfterSave,
+                    wsTitleAfterSave,
+                  });
+                })();
+                """
+            )
+            assert tab_rename_info == {
+                "tab1HasEdit": False,
+                "tab2HasEdit": True,
+                "openedWithTitle": "Analisi Matematica — Tab 2",
+                "titleAfterEsc": "Analisi Matematica — Tab 2",
+                "tab2TitleAfterSave": "Analisi Matematica — Rinominata",
+                "wsTitleAfterSave": "Analisi Matematica — Rinominata",
+            }, f"Active-tab inline rename check failed: {tab_rename_info!r}"
+
             # F. Verify per-tab `summarizingProjectIds` isolation across Tab 1 & Tab 2:
             # Start slow on-demand summarize on Tab 1 (with 60s = 1 min option!), switch to Tab 2 while running,
             # assert Tab 2's summarize buttons remain enabled, then verify Tab 1 finishes & re-enables cleanly.
@@ -1087,8 +1171,10 @@ def main():
                   await new Promise(r => setTimeout(r, 220));
                   const audioTabActive = document.querySelector('[data-source-type="audio"]').classList.contains('active');
 
-                  // Toggle UI language EN <-> IT and ensure dropzone status text is preserved
+                  // Toggle UI language via Options and ensure dropzone status text is preserved
+                  document.getElementById('btn-open-appearance').click();
                   document.getElementById('btn-ui-lang-en').click();
+                  document.getElementById('appearance-dialog').close();
                   const dzEn = document.getElementById('dropzone-status-text').textContent.trim();
                   const titleVal = document.getElementById('input-project-title').value;
                   const pathVal = document.getElementById('input-local-path').value;
@@ -1910,6 +1996,51 @@ def main():
                 label="last_playback_sec (48.5s) restored after page reload",
             )
             assert restored_pos_ok is True
+
+            # Verify missing-FFmpeg startup banner appears immediately when app opens without ffmpeg
+            missing_ff_port = find_free_port()
+            missing_ff_dir = os.path.join(tmp, "missing_ffmpeg_data")
+            os.makedirs(missing_ff_dir, exist_ok=True)
+            missing_env = dict(os.environ)
+            missing_env["LECTURE_TRANSCRIBER_FFMPEG"] = "/nonexistent/lecture-transcriber-ffmpeg"
+            missing_env["LECTURE_TRANSCRIBER_FFPROBE"] = "/nonexistent/lecture-transcriber-ffprobe"
+            missing_proc = subprocess.Popen(
+                [bin_path, "--headless-port", str(missing_ff_port), "--data-dir", missing_ff_dir],
+                env=missing_env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+            )
+            try:
+                wait_until(
+                    lambda: _can_connect("127.0.0.1", missing_ff_port),
+                    timeout_sec=10.0,
+                    label="missing-ffmpeg headless server",
+                )
+                client.command("WebDriver:Navigate", {"url": f"http://127.0.0.1:{missing_ff_port}/"})
+                ff_banner_info = wait_until(
+                    lambda: client.execute_js(
+                        "const b = document.getElementById('requirements-warning-banner');"
+                        "if (!b || b.classList.contains('hidden')) return false;"
+                        "const desc = document.getElementById('requirements-banner-desc')?.textContent || '';"
+                        "const hasRecheck = Boolean(document.getElementById('btn-recheck-requirements'));"
+                        "const hasLink = document.getElementById('link-ffmpeg-download')?.getAttribute('href') === 'https://ffmpeg.org/download.html';"
+                        "return { visible: true, hasFfmpegText: desc.includes('ffmpeg') && desc.includes('ffprobe'), hasRecheck, hasLink };"
+                    ),
+                    timeout_sec=10.0,
+                    label="missing-FFmpeg startup warning banner",
+                )
+                assert ff_banner_info == {
+                    "visible": True,
+                    "hasFfmpegText": True,
+                    "hasRecheck": True,
+                    "hasLink": True,
+                }, f"Unexpected missing-FFmpeg startup banner state: {ff_banner_info}"
+            finally:
+                missing_proc.terminate()
+                try:
+                    missing_proc.wait(timeout=3)
+                except Exception:
+                    missing_proc.kill()
 
             final_js_errors = client.execute_js("return window.__e2eErrors || [];")
             assert final_js_errors == [], f"Uncaught browser JS errors during auth/options flow: {final_js_errors}"

@@ -53,6 +53,74 @@ impl Default for MediaBinaries {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SystemRequirementsStatus {
+    pub ffmpeg_ok: bool,
+    pub ffprobe_ok: bool,
+    pub ffmpeg_path: Option<String>,
+    pub ffprobe_path: Option<String>,
+    pub platform: String,
+}
+
+fn resolve_executable_binary(configured: &str, default_tool_name: &str) -> Option<PathBuf> {
+    let trimmed = configured.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if trimmed.contains('/') || trimmed.contains('\\') {
+        let p = PathBuf::from(trimmed);
+        return is_executable_file(&p).then_some(p);
+    }
+    if let Some(found) = find_in_system_path(&[trimmed]) {
+        return Some(found);
+    }
+    if trimmed.eq_ignore_ascii_case(default_tool_name) {
+        if let Some(found) = find_in_common_user_bin_dirs(default_tool_name) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+/// Checks whether required external media binaries (`ffmpeg` and `ffprobe`) are
+/// currently available on the system without spawning subprocesses or hitting the network.
+pub fn check_system_requirements(bins: &MediaBinaries) -> SystemRequirementsStatus {
+    let ffmpeg_resolved = resolve_executable_binary(&bins.ffmpeg, "ffmpeg");
+    let ffprobe_resolved = resolve_executable_binary(&bins.ffprobe, "ffprobe");
+    let platform = if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
+    };
+    SystemRequirementsStatus {
+        ffmpeg_ok: ffmpeg_resolved.is_some(),
+        ffprobe_ok: ffprobe_resolved.is_some(),
+        ffmpeg_path: ffmpeg_resolved.map(|p| p.to_string_lossy().to_string()),
+        ffprobe_path: ffprobe_resolved.map(|p| p.to_string_lossy().to_string()),
+        platform: platform.to_string(),
+    }
+}
+
+impl MediaBinaries {
+    /// Returns a copy with `ffmpeg`/`ffprobe` refreshed dynamically from `PATH` or
+    /// common user bin directories if they were installed after app launch.
+    pub fn resolved_for_runtime(&self) -> Self {
+        let ffmpeg = resolve_executable_binary(&self.ffmpeg, "ffmpeg")
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.ffmpeg.clone());
+        let ffprobe = resolve_executable_binary(&self.ffprobe, "ffprobe")
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_else(|| self.ffprobe.clone());
+        Self {
+            ffmpeg,
+            ffprobe,
+            yt_dlp: self.yt_dlp.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MediaProbeInfo {
     pub has_video: bool,
     pub has_audio: bool,

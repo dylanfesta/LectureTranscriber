@@ -44,20 +44,13 @@
       <div>
         <div class="brand-title-row">
           <h1>LectureTranscriber</h1>
-          <span class="badge badge-muted" id="app-version-badge">v0.1.0-alpha.2</span>
+          <span class="badge badge-muted" id="app-version-badge">v0.1.0-alpha.3</span>
         </div>
         <p class="subtitle" data-i18n="app_subtitle">Multi-Tab AI Lecture Transcription, Synced Player &amp; Slide-Section Summaries</p>
       </div>
     </div>
 
     <div class="header-controls">
-      <!-- Interface Language Switcher (EN / IT) -->
-      <div class="lang-switch-pill" role="group" aria-label="Interface Language">
-        <span data-i18n="ui_lang_label">UI</span>
-        <button type="button" class="lang-btn active" id="btn-ui-lang-en" data-ui-lang="en">EN</button>
-        <button type="button" class="lang-btn" id="btn-ui-lang-it" data-ui-lang="it">IT</button>
-      </div>
-
       <!-- Saved Projects Library -->
       <button type="button" class="btn btn-sm btn-secondary" id="btn-open-library">
         <span data-i18n="projects_library_btn">Projects</span>
@@ -86,6 +79,29 @@
       + New Lecture
     </button>
   </nav>
+
+  <!-- STARTUP SYSTEM REQUIREMENTS BANNER (SHOWN IF FFMPEG/FFPROBE IS MISSING) -->
+  <div id="requirements-warning-banner" class="requirements-banner hidden" role="alert">
+    <div class="requirements-banner-body">
+      <strong id="requirements-banner-title" data-i18n="req_ffmpeg_missing_title">
+        FFmpeg is required to process lectures
+      </strong>
+      <p id="requirements-banner-desc"></p>
+    </div>
+    <div class="requirements-banner-actions">
+      <button type="button" class="btn btn-xs btn-secondary" id="btn-recheck-requirements" data-i18n="req_recheck_btn">
+        ↻ Re-check
+      </button>
+      <a
+        href="https://ffmpeg.org/download.html"
+        id="link-ffmpeg-download"
+        class="btn btn-xs btn-outline external-link"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-i18n="req_ffmpeg_download_link"
+      >Download FFmpeg ↗</a>
+    </div>
+  </div>
 
   <!-- MAIN APPLICATION VIEWPORT -->
   <main class="app-viewport" id="app-viewport">
@@ -625,6 +641,14 @@
           Paste an OpenRouter (or compatible provider) API key to transcribe lectures.
         </p>
 
+        <div class="field-group" id="auth-first-open-lang-group">
+          <span class="field-label" id="auth-ui-lang-label" data-i18n="ui_language_label">Interface Language</span>
+          <div class="segmented-row" role="group" aria-labelledby="auth-ui-lang-label">
+            <button type="button" class="btn btn-sm btn-secondary active" id="btn-auth-ui-lang-en" data-set-ui-lang="en" aria-pressed="true">English</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-auth-ui-lang-it" data-set-ui-lang="it" aria-pressed="false">Italiano</button>
+          </div>
+        </div>
+
         <div class="field-group">
           <div class="field-label">
             <label for="select-auth-provider" data-i18n="auth_provider_label">Provider</label>
@@ -860,13 +884,23 @@
         </div>
       </div>
 
-      <div class="field-group">
-        <span class="field-label" data-i18n="font_size_label">Reading Text Size</span>
-        <div class="segmented-row">
-          <button type="button" class="btn btn-sm btn-secondary" data-set-size="sm">SM</button>
-          <button type="button" class="btn btn-sm btn-secondary" data-set-size="md">MD</button>
-          <button type="button" class="btn btn-sm btn-secondary" data-set-size="lg">LG</button>
-          <button type="button" class="btn btn-sm btn-secondary" data-set-size="xl">XL</button>
+      <div class="options-row-2">
+        <div class="field-group" id="options-ui-lang-group">
+          <span class="field-label" id="options-ui-lang-label" data-i18n="ui_language_label">Interface Language</span>
+          <div class="segmented-row" role="group" aria-labelledby="options-ui-lang-label">
+            <button type="button" class="btn btn-sm btn-secondary active" id="btn-ui-lang-en" data-set-ui-lang="en" aria-pressed="true">English</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-ui-lang-it" data-set-ui-lang="it" aria-pressed="false">Italiano</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label" data-i18n="font_size_label">Reading Text Size</span>
+          <div class="segmented-row">
+            <button type="button" class="btn btn-sm btn-secondary" data-set-size="sm">SM</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-set-size="md">MD</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-set-size="lg">LG</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-set-size="xl">XL</button>
+          </div>
         </div>
       </div>
 
