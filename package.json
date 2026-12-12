@@ -1,0 +1,19 @@
+{
+  "name": "lecture-transcriber",
+  "private": true,
+  "version": "0.1.0-alpha.1",
+  "license": "CC0-1.0",
+  "description": "Multi-platform Tauri v2 Lecture Transcriber, Synced Player & Section Summarizer",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test:frontend": "node tests/frontend.test.mjs",
+    "test:e2e": "python3 tests/e2e_browser.py",
+    "set-version": "./scripts/set-version.sh",
+    "version:check": "./scripts/set-version.sh --check"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.1.0"
+  }
+}

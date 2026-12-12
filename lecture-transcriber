@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# LectureTranscriber (Tauri) — Local Desktop & Headless Server Launcher
+set -e
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+RELEASE_BIN="$SCRIPT_DIR/src-tauri/target/release/lecture-transcriber"
+DEBUG_BIN="$SCRIPT_DIR/src-tauri/target/debug/lecture-transcriber"
+
+is_bin_fresh() {
+  local bin="$1"
+  [ -x "$bin" ] || return 1
+  local newer
+  newer="$(find "$SCRIPT_DIR/src" "$SCRIPT_DIR/src-tauri/src" "$SCRIPT_DIR/src-tauri/Cargo.toml" -newer "$bin" -print -quit 2>/dev/null || true)"
+  [ -z "$newer" ]
+}
+
+if is_bin_fresh "$RELEASE_BIN" && { [ ! -x "$DEBUG_BIN" ] || [ ! "$DEBUG_BIN" -nt "$RELEASE_BIN" ]; }; then
+  exec "$RELEASE_BIN" "$@"
+elif is_bin_fresh "$DEBUG_BIN"; then
+  exec "$DEBUG_BIN" "$@"
+else
+  exec cargo run --quiet --manifest-path "$SCRIPT_DIR/src-tauri/Cargo.toml" -- "$@"
+fi

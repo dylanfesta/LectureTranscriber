@@ -1,0 +1,14 @@
+node_modules/
+dist/
+site/
+src-tauri/target/
+src-tauri/.pkgconfig/
+src-tauri/.syslib/
+src-tauri/.cargo/
+.cargo/
+data/
+*.db
+*.db-shm
+*.db-wal
+*.enc
+.DS_Store

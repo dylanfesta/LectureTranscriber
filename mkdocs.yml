@@ -1,0 +1,66 @@
+site_name: LectureTranscriber
+site_description: Multi-Tab AI Lecture Transcription, Synced Player & Slide-Section Summarizer powered by Tauri v2, Rust & OpenRouter
+site_url: https://dylanfesta.github.io/LectureTranscriber/
+repo_url: https://github.com/dylanfesta/LectureTranscriber
+repo_name: dylanfesta/LectureTranscriber
+edit_uri: edit/main/docs/
+exclude_docs: |
+  requirements.txt
+
+theme:
+  name: material
+  logo: assets/logo.svg
+  favicon: assets/logo.svg
+  palette:
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: blue
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: blue
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to dark mode
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - navigation.footer
+    - toc.follow
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.tabs.link
+
+markdown_extensions:
+  - admonition
+  - tables
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.inlinehilite
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+
+nav:
+  - Overview: index.md
+  - Getting Started:
+      - Installation & First Launch: installation.md
+      - First 5 Minutes: getting-started.md
+  - User Guide:
+      - Speech & Summary Models (Italian Ready): models-and-languages.md
+      - Synced Workspace, Editing & Exports: workspace-and-exports.md
