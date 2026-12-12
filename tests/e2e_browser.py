@@ -364,6 +364,198 @@ def main():
             assert "__custom__" in llm_and_yt_info["wsLlmOpts"], f"Missing custom option in workspace LLM options: {llm_and_yt_info}"
             assert llm_and_yt_info["ytCookieVal"] == "auto", f"Expected default YouTube cookies 'auto', got {llm_and_yt_info}"
 
+            # Verify Options (#appearance-dialog) About card in English: CC0-1.0, Repo link, Antigravity thank-you,
+            # WAI-ARIA group semantics, above-the-fold visibility at default 1480x930, scrollability at 960x660,
+            # and Tauri IPC link interception (Element click, Text-node click, middle-click auxclick, and fallback).
+            client.command("WebDriver:SetWindowRect", {"width": 1480, "height": 930})
+            about_en_info = client.execute_async_js(
+                """
+                const [done] = arguments;
+                (async () => {
+                  document.getElementById('btn-open-appearance').click();
+                  const dlg = document.getElementById('appearance-dialog');
+                  const card = document.getElementById('options-about-card');
+                  const headingEl = document.getElementById('options-about-heading');
+                  const badge = document.getElementById('options-about-license-badge')?.textContent.trim();
+                  const desc = document.getElementById('options-about-desc')?.textContent.trim();
+                  const thanks = document.getElementById('options-about-thanks')?.textContent.trim();
+                  const repoLink = document.getElementById('link-about-github-repo');
+                  const docsLink = document.getElementById('link-about-docs');
+                  const licenseLink = document.getElementById('link-about-license');
+                  const cardVisible = Boolean(card && card.offsetParent !== null);
+                  const noHorizontalOverflow = card ? card.scrollWidth <= card.clientWidth + 1 : false;
+                  const fitsDefaultWindow = dlg ? dlg.scrollHeight <= dlg.clientHeight + 2 : false;
+                  const thanksItalic = window.getComputedStyle(document.getElementById('options-about-thanks')).fontStyle;
+                  const repoNoUnderline = window.getComputedStyle(repoLink).textDecorationLine;
+
+                  // Simulate Tauri WebView IPC bridge to verify external-link interception
+                  // on Element click, Text-node click, middle-click auxclick, + fallback on IPC failure
+                  const tauriCalls = [];
+                  let fallbackOpened = null;
+                  const origWindowOpen = window.open;
+                  window.open = (url, target, features) => {
+                    fallbackOpened = { url, target, features };
+                    return null;
+                  };
+                  let shouldFailNext = false;
+                  window.__TAURI__ = {
+                    core: {
+                      invoke: async (cmd, payload) => {
+                        tauriCalls.push({ cmd, payload });
+                        if (shouldFailNext) {
+                          throw new Error('simulated xdg-open failure');
+                        }
+                        return { opened: true };
+                      }
+                    }
+                  };
+                  let prevented = false;
+                  let textClickPrevented = false;
+                  let auxClickPrevented = false;
+                  let rightClickPrevented = false;
+                  try {
+                    const clickEv = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+                    repoLink.dispatchEvent(clickEv);
+                    prevented = clickEv.defaultPrevented;
+                    await new Promise(r => setTimeout(r, 25));
+
+                    const textEv = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+                    repoLink.firstChild.dispatchEvent(textEv);
+                    textClickPrevented = textEv.defaultPrevented;
+                    await new Promise(r => setTimeout(r, 25));
+
+                    const auxEv = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 });
+                    licenseLink.dispatchEvent(auxEv);
+                    auxClickPrevented = auxEv.defaultPrevented;
+                    await new Promise(r => setTimeout(r, 25));
+
+                    const rightEv = new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 2 });
+                    licenseLink.dispatchEvent(rightEv);
+                    rightClickPrevented = rightEv.defaultPrevented;
+
+                    shouldFailNext = true;
+                    const failEv = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
+                    docsLink.dispatchEvent(failEv);
+                    await new Promise(r => setTimeout(r, 25));
+                  } finally {
+                    delete window.__TAURI__;
+                    window.open = origWindowOpen;
+                  }
+                  dlg.close();
+                  done({
+                    cardVisible,
+                    noHorizontalOverflow,
+                    fitsDefaultWindow,
+                    dlgScrollHeight: dlg?.scrollHeight,
+                    dlgClientHeight: dlg?.clientHeight,
+                    cardRole: card?.getAttribute('role'),
+                    cardAriaLabelledBy: card?.getAttribute('aria-labelledby'),
+                    cardAriaLabel: card?.getAttribute('aria-label'),
+                    headingTag: headingEl?.tagName,
+                    badge,
+                    desc,
+                    thanks,
+                    thanksItalic,
+                    repoNoUnderline,
+                    repoHref: repoLink?.getAttribute('href'),
+                    repoTarget: repoLink?.getAttribute('target'),
+                    repoRel: repoLink?.getAttribute('rel'),
+                    repoText: repoLink?.textContent.trim(),
+                    docsHref: docsLink?.getAttribute('href'),
+                    licenseHref: licenseLink?.getAttribute('href'),
+                    prevented,
+                    textClickPrevented,
+                    auxClickPrevented,
+                    rightClickPrevented,
+                    tauriCalls,
+                    fallbackOpened,
+                  });
+                })();
+                """
+            )
+            assert about_en_info["cardVisible"] is True, f"Expected visible #options-about-card: {about_en_info}"
+            assert about_en_info["noHorizontalOverflow"] is True, f"Unexpected horizontal overflow in #options-about-card: {about_en_info}"
+            assert about_en_info["fitsDefaultWindow"] is True, f"Expected #appearance-dialog to fit above fold at 1480x930 without clipping #options-about-card: {about_en_info}"
+            assert (
+                about_en_info["cardRole"] == "group"
+                and about_en_info["cardAriaLabelledBy"] == "options-about-heading"
+                and about_en_info["cardAriaLabel"] is None
+                and about_en_info["headingTag"] == "H3"
+            ), f"Expected valid WAI-ARIA group + <h3> heading on #options-about-card, got {about_en_info}"
+            assert "CC0-1.0" in about_en_info["badge"] and "CC0-1.0" in about_en_info["desc"], f"Missing CC0-1.0 in EN options: {about_en_info}"
+            assert (
+                about_en_info["thanks"]
+                == "This work was supported in part by complimentary access to Google Antigravity and Gemini 4 Carbon to accelerate scientific workflows. I thank the Antigravity team for their generosity."
+            ), f"Unexpected EN Antigravity thank-you text: {about_en_info['thanks']!r}"
+            assert about_en_info["thanksItalic"] == "italic", f"Expected italic thank-you note, got {about_en_info}"
+            assert about_en_info["repoNoUnderline"] == "none", f"Expected button link without underline, got {about_en_info}"
+            assert about_en_info["repoHref"] == "https://github.com/dylanfesta/LectureTranscriber", f"Unexpected repo href: {about_en_info}"
+            assert about_en_info["docsHref"] == "https://dylanfesta.github.io/LectureTranscriber/", f"Unexpected docs href: {about_en_info}"
+            assert about_en_info["licenseHref"] == "https://github.com/dylanfesta/LectureTranscriber/blob/main/LICENSE", f"Unexpected license href: {about_en_info}"
+            assert about_en_info["repoTarget"] == "_blank" and about_en_info["repoRel"] == "noopener noreferrer", f"Missing target/rel: {about_en_info}"
+            assert (
+                about_en_info["prevented"] is True
+                and about_en_info["textClickPrevented"] is True
+                and about_en_info["auxClickPrevented"] is True
+                and about_en_info["rightClickPrevented"] is False
+                and about_en_info["tauriCalls"] == [
+                    {
+                        "cmd": "api_dispatch",
+                        "payload": {
+                            "method": "POST",
+                            "path": "/api/open-url",
+                            "body": {"url": "https://github.com/dylanfesta/LectureTranscriber"},
+                        },
+                    },
+                    {
+                        "cmd": "api_dispatch",
+                        "payload": {
+                            "method": "POST",
+                            "path": "/api/open-url",
+                            "body": {"url": "https://github.com/dylanfesta/LectureTranscriber"},
+                        },
+                    },
+                    {
+                        "cmd": "api_dispatch",
+                        "payload": {
+                            "method": "POST",
+                            "path": "/api/open-url",
+                            "body": {"url": "https://github.com/dylanfesta/LectureTranscriber/blob/main/LICENSE"},
+                        },
+                    },
+                    {
+                        "cmd": "api_dispatch",
+                        "payload": {
+                            "method": "POST",
+                            "path": "/api/open-url",
+                            "body": {"url": "https://dylanfesta.github.io/LectureTranscriber/"},
+                        },
+                    },
+                ]
+            ), f"Expected Tauri IPC /api/open-url interception on Element click, Text-node click, and middle-click auxclick, got {about_en_info}"
+            assert about_en_info["fallbackOpened"] == {
+                "url": "https://dylanfesta.github.io/LectureTranscriber/",
+                "target": "_blank",
+                "features": "noopener,noreferrer",
+            }, f"Expected window.open fallback when Tauri /api/open-url rejects: {about_en_info}"
+
+            # Also verify minimum window height (960x660 from tauri.conf.json): vertical scroll reaches #options-about-card cleanly
+            client.command("WebDriver:SetWindowRect", {"width": 960, "height": 660})
+            min_win_info = client.execute_js(
+                "document.getElementById('btn-open-appearance').click();"
+                "const dlg = document.getElementById('appearance-dialog');"
+                "const repo = document.getElementById('link-about-github-repo');"
+                "repo.scrollIntoView({ block: 'nearest' });"
+                "const dr = dlg.getBoundingClientRect();"
+                "const rr = repo.getBoundingClientRect();"
+                "const reachable = rr.bottom <= dr.bottom + 2 && rr.top >= dr.top - 2;"
+                "const noHorizOverflow = dlg.scrollWidth <= dlg.clientWidth + 1;"
+                "dlg.close();"
+                "return { reachable, noHorizOverflow };"
+            )
+            assert min_win_info == {"reachable": True, "noHorizOverflow": True}, f"960x660 Options scroll check failed: {min_win_info}"
+            client.command("WebDriver:SetWindowRect", {"width": 1480, "height": 930})
+
             it_heading = client.execute_js(
                 "document.getElementById('btn-ui-lang-it').click();"
                 "return document.querySelector('#view-setup h2').textContent.trim();"
@@ -374,21 +566,39 @@ def main():
                 "document.getElementById('btn-open-appearance').click();"
                 "const dlg = document.getElementById('appearance-dialog');"
                 "const wasOpen = dlg.open;"
+                "const itFitsDefaultWindow = dlg.scrollHeight <= dlg.clientHeight + 2;"
+                "const itNoHorizOverflow = dlg.scrollWidth <= dlg.clientWidth + 1;"
+                "const itBadge = document.getElementById('options-about-license-badge').textContent.trim();"
+                "const itDesc = document.getElementById('options-about-desc').textContent.trim();"
+                "const itThanks = document.getElementById('options-about-thanks').textContent.trim();"
+                "const itRepoText = document.getElementById('link-about-github-repo').textContent.trim();"
+                "const itDocsHref = document.getElementById('link-about-docs').getAttribute('href');"
+                "const itDocsText = document.getElementById('link-about-docs').textContent.trim();"
                 "document.querySelector('[data-set-theme=\"light\"]').click();"
                 "document.querySelector('[data-set-palette=\"green\"]').click();"
                 "document.querySelector('[data-set-font=\"serif\"]').click();"
                 "document.querySelector('[data-set-size=\"lg\"]').click();"
                 "dlg.close();"
                 "const r = document.documentElement;"
-                "return { wasOpen, theme: r.getAttribute('data-theme'), palette: r.getAttribute('data-color-theme'), font: r.getAttribute('data-lecture-font'), size: r.getAttribute('data-lecture-font-size') };"
+                "return { wasOpen, itFitsDefaultWindow, itNoHorizOverflow, theme: r.getAttribute('data-theme'), palette: r.getAttribute('data-color-theme'), font: r.getAttribute('data-lecture-font'), size: r.getAttribute('data-lecture-font-size'), itBadge, itDesc, itThanks, itRepoText, itDocsHref, itDocsText };"
             )
-            assert theme_attrs == {
-                "wasOpen": True,
-                "theme": "light",
-                "palette": "green",
-                "font": "serif",
-                "size": "lg",
-            }, f"Appearance mismatch: {theme_attrs}"
+            assert theme_attrs["wasOpen"] is True
+            assert theme_attrs["itFitsDefaultWindow"] is True, f"Expected Italian #appearance-dialog to fit above fold at 1480x930: {theme_attrs}"
+            assert theme_attrs["itNoHorizOverflow"] is True, f"Unexpected horizontal overflow in Italian #appearance-dialog: {theme_attrs}"
+            assert theme_attrs["theme"] == "light"
+            assert theme_attrs["palette"] == "green"
+            assert theme_attrs["font"] == "serif"
+            assert theme_attrs["size"] == "lg"
+            assert theme_attrs["itBadge"] == "Licenza CC0-1.0", f"Unexpected IT badge: {theme_attrs}"
+            assert "CC0-1.0" in theme_attrs["itDesc"] and "pubblico dominio" in theme_attrs["itDesc"], f"Unexpected IT CC0 desc: {theme_attrs}"
+            assert (
+                "Google Antigravity" in theme_attrs["itThanks"]
+                and "Gemini 4 Carbon" in theme_attrs["itThanks"]
+                and "Ringrazio il team di Antigravity" in theme_attrs["itThanks"]
+            ), f"Unexpected IT Antigravity thank-you text: {theme_attrs}"
+            assert theme_attrs["itRepoText"] == "Repository GitHub ↗", f"Unexpected IT repo link text: {theme_attrs}"
+            assert theme_attrs["itDocsText"] == "Documentazione ↗", f"Unexpected IT docs link text: {theme_attrs}"
+            assert theme_attrs["itDocsHref"] == "https://dylanfesta.github.io/LectureTranscriber/it/", f"Expected Italian UI Options docs link to point to /it/, got: {theme_attrs}"
 
             # B. Test Auth modal: provider↔model sync + session key unlock against mock gateway
             client.execute_async_js(

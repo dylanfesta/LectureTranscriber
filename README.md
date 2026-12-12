@@ -1,13 +1,16 @@
 # LectureTranscriber
 
 [![Download Latest Release](https://img.shields.io/github/v/release/dylanfesta/LectureTranscriber?include_prereleases&label=Download%20Desktop%20App&style=for-the-badge&logo=github&color=2ea44f)](https://github.com/dylanfesta/LectureTranscriber/releases/latest)
-[![Read Documentation](https://img.shields.io/badge/Documentation-GitHub%20Pages-2563eb?style=for-the-badge&logo=readthedocs&logoColor=white)](https://dylanfesta.github.io/LectureTranscriber/)
+[![Read Documentation (EN)](https://img.shields.io/badge/Docs%20(EN)-GitHub%20Pages-2563eb?style=for-the-badge&logo=readthedocs&logoColor=white)](https://dylanfesta.github.io/LectureTranscriber/)
+[![Leggi Documentazione (IT)](https://img.shields.io/badge/Docs%20(IT)-Italiano-0284c7?style=for-the-badge&logo=readthedocs&logoColor=white)](https://dylanfesta.github.io/LectureTranscriber/it/)
 
 [![Docs Deployment](https://github.com/dylanfesta/LectureTranscriber/actions/workflows/docs.yml/badge.svg)](https://github.com/dylanfesta/LectureTranscriber/actions/workflows/docs.yml)
 [![License: CC0-1.0](https://img.shields.io/badge/License-CC0_1.0-lightgrey.svg)](http://creativecommons.org/publicdomain/zero/1.0/)
 [![Status: Experimental Alpha](https://img.shields.io/badge/status-alpha%20%2F%20experimental-orange.svg)](https://github.com/dylanfesta/LectureTranscriber/releases/latest)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-blue.svg)](#download-desktop-app)
-[![Italian Ready](https://img.shields.io/badge/Italiano%20%26%20English-UI%20%2B%205%20STT%20Models-2ea44f.svg)](#supported-speech-to-text-models--italian-support)
+[![Italian Ready](https://img.shields.io/badge/Italiano%20%26%20English-UI%20%2B%20Docs%20%2B%205%20STT%20Models-2ea44f.svg)](#supported-speech-to-text-models--italian-support)
+
+🌐 **Language / Lingua:** **English** · [**🇮🇹 Leggi questo README in Italiano →**](README.it.md) · [**Documentation (EN)**](https://dylanfesta.github.io/LectureTranscriber/) · [**Documentazione (IT)**](https://dylanfesta.github.io/LectureTranscriber/it/)
 
 ## Intro
 
@@ -30,6 +33,8 @@ Load lectures from **three source formats**:
    - **Slow-Synced Section Summary** on the right, advancing calmly from section to section as the lecture progresses—single-click any summary section to jump the player to that keypoint, and double-click or click `✎ Edit` to refine it in Markdown.
 6. **One-Click Exports**: Export the **Transcript** (`.md`, `.txt`, `.srt`), the **Section Summary** (`.md`, `.txt`), and **Video Frames as lossless `.png`** slides.
 
+*This work was supported in part by complimentary access to Google Antigravity and Gemini 4 Carbon to accelerate scientific workflows. I thank the Antigravity team for their generosity.*
+
 > [!WARNING]
 > **Experimental Alpha Software & API Spending Limits**
 > - **API Key Safety:** Transcribing an hour of lecture audio typically costs only a few cents on OpenRouter. Because this software is experimental, **always configure your API keys with a small maximum spending limit** (e.g., a \$2–\$5 cap on OpenRouter).
@@ -48,8 +53,11 @@ Grab the pre-built installer for your platform below, or browse [**All Releases 
 | **macOS** (Intel x64) | [**⬇ Download `.dmg` (Intel x64)**](https://github.com/dylanfesta/LectureTranscriber/releases/latest/download/LectureTranscriber_macOS_Intel.dmg) | — |
 | **Linux** (x86_64) | [**⬇ Download `.deb` (Ubuntu / Debian)**](https://github.com/dylanfesta/LectureTranscriber/releases/latest/download/LectureTranscriber_Linux_amd64.deb) | [`.AppImage` (Universal)](https://github.com/dylanfesta/LectureTranscriber/releases/latest/download/LectureTranscriber_Linux_amd64.AppImage) · [`.rpm` (Fedora / RHEL)](https://github.com/dylanfesta/LectureTranscriber/releases/latest/download/LectureTranscriber_Linux_x86_64.rpm) |
 
-**Documentation Quick Links:**
+**Documentation Quick Links (EN):**
 [Installation & Prerequisites](https://dylanfesta.github.io/LectureTranscriber/installation/) · [First 5 Minutes](https://dylanfesta.github.io/LectureTranscriber/getting-started/) · [Speech Models & Italian Support](https://dylanfesta.github.io/LectureTranscriber/models-and-languages/) · [Synced Workspace, Editing & Exports](https://dylanfesta.github.io/LectureTranscriber/workspace-and-exports/)
+
+**Documentazione Rapida (IT):**
+[Panoramica](https://dylanfesta.github.io/LectureTranscriber/it/) · [Installazione e Prerequisiti](https://dylanfesta.github.io/LectureTranscriber/it/installation/) · [I Primi 5 Minuti](https://dylanfesta.github.io/LectureTranscriber/it/getting-started/) · [Modelli Audio e Supporto Italiano](https://dylanfesta.github.io/LectureTranscriber/it/models-and-languages/) · [Spazio di Lavoro, Modifica ed Esportazioni](https://dylanfesta.github.io/LectureTranscriber/it/workspace-and-exports/)
 
 ---
 
@@ -105,7 +113,8 @@ LectureTranscriber/
 │   ├── frontend.test.mjs              # Node.js unit tests for EN/IT i18n parity, XSS-safe Markdown & playback sync
 │   └── e2e_browser.py                 # Live headless Firefox (Marionette) E2E test against compiled Rust server
 ├── .github/workflows/                 # CI/CD workflows for GitHub Pages docs (`docs.yml`) & multi-OS releases (`release.yml`)
-├── docs/ & mkdocs.yml                 # MkDocs Material documentation source
+├── docs/ & mkdocs.yml                 # Bilingual (EN + IT) MkDocs Material documentation source
+├── README.md & README.it.md           # English & Italian repository overview and setup guides
 ├── AGENTS.md                          # Architecture, REST/IPC API reference & developer/agent guide
 ├── scripts/set-version.sh             # Single-command SemVer + WiX MSI version synchronizer
 └── lecture-transcriber                # Local developer & headless server launcher script

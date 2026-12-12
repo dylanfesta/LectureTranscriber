@@ -106,7 +106,7 @@ python3 tests/e2e_browser.py
 ./scripts/set-version.sh --check
 ./scripts/set-version.sh alpha   # or explicit SemVer, e.g. 0.2.0-alpha.1
 
-# 5. Strict-build MkDocs Material documentation
+# 5. Strict-build bilingual (English + Italian via mkdocs-static-i18n) MkDocs Material documentation
 pip install -r docs/requirements.txt
 mkdocs build --strict
 ```

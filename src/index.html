@@ -44,7 +44,7 @@
       <div>
         <div class="brand-title-row">
           <h1>LectureTranscriber</h1>
-          <span class="badge badge-muted" id="app-version-badge">v0.1.0-alpha.1</span>
+          <span class="badge badge-muted" id="app-version-badge">v0.1.0-alpha.2</span>
         </div>
         <p class="subtitle" data-i18n="app_subtitle">Multi-Tab AI Lecture Transcription, Synced Player &amp; Slide-Section Summaries</p>
       </div>
@@ -820,11 +820,21 @@
         <button type="button" class="btn-close" data-close-dialog="appearance-dialog" aria-label="Close" data-i18n-aria-label="close_btn">✕</button>
       </div>
 
-      <div class="field-group">
-        <span class="field-label" data-i18n="theme_mode_label">Light / Dark Mode</span>
-        <div class="segmented-row">
-          <button type="button" class="btn btn-sm btn-secondary" data-set-theme="dark" data-i18n="theme_dark">Dark</button>
-          <button type="button" class="btn btn-sm btn-secondary" data-set-theme="light" data-i18n="theme_light">Light</button>
+      <div class="options-row-2">
+        <div class="field-group">
+          <span class="field-label" data-i18n="theme_mode_label">Light / Dark Mode</span>
+          <div class="segmented-row">
+            <button type="button" class="btn btn-sm btn-secondary" data-set-theme="dark" data-i18n="theme_dark">Dark</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-set-theme="light" data-i18n="theme_light">Light</button>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <span class="field-label" data-i18n="font_family_label">Transcript &amp; Summary Font</span>
+          <div class="segmented-row">
+            <button type="button" class="btn btn-sm btn-secondary" data-set-font="sans" data-i18n="font_sans">Sans-serif</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-set-font="serif" data-i18n="font_serif">Academic Serif</button>
+          </div>
         </div>
       </div>
 
@@ -851,14 +861,6 @@
       </div>
 
       <div class="field-group">
-        <span class="field-label" data-i18n="font_family_label">Transcript &amp; Summary Font</span>
-        <div class="segmented-row">
-          <button type="button" class="btn btn-sm btn-secondary" data-set-font="sans" data-i18n="font_sans">Sans-serif</button>
-          <button type="button" class="btn btn-sm btn-secondary" data-set-font="serif" data-i18n="font_serif">Academic Serif</button>
-        </div>
-      </div>
-
-      <div class="field-group">
         <span class="field-label" data-i18n="font_size_label">Reading Text Size</span>
         <div class="segmented-row">
           <button type="button" class="btn btn-sm btn-secondary" data-set-size="sm">SM</button>
@@ -869,8 +871,8 @@
       </div>
 
       <!-- Stored API Keys Management in Options -->
-      <div class="options-subcard" id="options-stored-keys-card">
-        <span class="field-label" data-i18n="options_keys_heading">Stored API Keys</span>
+      <div class="options-subcard" id="options-stored-keys-card" role="group" aria-labelledby="options-keys-heading">
+        <h3 class="field-label settings-subcard-heading" id="options-keys-heading" data-i18n="options_keys_heading">Stored API Keys</h3>
         <p class="field-hint" id="options-keys-status-text" data-i18n="options_keys_none">
           No API keys stored on disk or in memory.
         </p>
@@ -894,13 +896,58 @@
         </div>
       </div>
 
-      <div class="options-subcard">
-        <span class="field-label" data-i18n="data_folder_label">Local Data &amp; Exports Folder</span>
-        <code id="appearance-data-dir-code">~/LectureTranscriber</code>
-        <div>
+      <div class="options-subcard" id="options-data-folder-card" role="group" aria-labelledby="options-data-dir-heading">
+        <h3 class="field-label settings-subcard-heading" id="options-data-dir-heading" data-i18n="data_folder_label">Local Data &amp; Exports Folder</h3>
+        <div class="options-folder-row">
+          <code id="appearance-data-dir-code">~/LectureTranscriber</code>
           <button type="button" class="btn btn-xs btn-secondary" id="btn-open-exports-dir" data-i18n="open_exports_folder">
             📂 Open Exports Folder
           </button>
+        </div>
+      </div>
+
+      <!-- About, CC0-1.0 License, Repository Links & Antigravity Thank-You Note -->
+      <div
+        class="options-subcard settings-about-card"
+        id="options-about-card"
+        role="group"
+        aria-labelledby="options-about-heading"
+      >
+        <div class="settings-about-title-row">
+          <h3 class="field-label settings-subcard-heading" id="options-about-heading" data-i18n="options_about_heading">Open Source &amp; Public Domain</h3>
+          <span class="badge badge-muted" id="options-about-license-badge" data-i18n="options_about_license_badge">CC0-1.0 License</span>
+        </div>
+        <p class="field-hint settings-about-desc" id="options-about-desc" data-i18n="options_about_desc">
+          LectureTranscriber is free, open-source software dedicated to the public domain under the CC0-1.0 license (no rights reserved). Source code, releases, and documentation are hosted on GitHub.
+        </p>
+        <p class="field-hint settings-about-thanks" id="options-about-thanks" data-i18n="options_about_thanks">
+          This work was supported in part by complimentary access to Google Antigravity and Gemini 4 Carbon to accelerate scientific workflows. I thank the Antigravity team for their generosity.
+        </p>
+        <div class="settings-about-links">
+          <a
+            href="https://github.com/dylanfesta/LectureTranscriber"
+            id="link-about-github-repo"
+            class="btn btn-xs btn-secondary external-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-i18n="options_about_repo_link"
+          >GitHub Repository ↗</a>
+          <a
+            href="https://dylanfesta.github.io/LectureTranscriber/"
+            id="link-about-docs"
+            class="btn btn-xs btn-outline external-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-i18n="options_about_docs_link"
+          >Documentation ↗</a>
+          <a
+            href="https://github.com/dylanfesta/LectureTranscriber/blob/main/LICENSE"
+            id="link-about-license"
+            class="btn btn-xs btn-ghost external-link"
+            target="_blank"
+            rel="noopener noreferrer"
+            data-i18n="options_about_license_link"
+          >CC0-1.0 License ↗</a>
         </div>
       </div>
     </div>

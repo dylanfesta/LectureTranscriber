@@ -9,7 +9,7 @@
 5. You can add keys for additional providers, rotate or reset your encryption password from the **API Key** menu, and remove individual or all stored keys inside **⚙ Options → Stored API Keys**.
 
 !!! warning "Set a Small Spending Cap"
-    Always configure a small spending limit (e.g., \$2–\$5) on your OpenRouter API key.
+    Always configure a small spending limit (e.g., $2–$5) on your OpenRouter API key.
 
 ## 2. Choose Interface & Spoken Lecture Language
 

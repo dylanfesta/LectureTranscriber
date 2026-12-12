@@ -327,4 +327,241 @@ assert.deepEqual(
   "Browser <textarea> CRLF->LF normalization and outer whitespace on untouched summary section must not trigger phantom auto-save"
 );
 
-console.log(`✓ Frontend test suite passed (${enKeys.length} EN/IT keys, ${checkedAttrs} HTML bindings, XSS, multi-line Markdown, single-block draft resolution, simplified auth/options & sync verified).`);
+// 12. Verify RSSReader-style Antigravity thank-you note in README/docs & Options About/CC0/Repo card
+const readmeMd = fs.readFileSync(path.join(repoRoot, "README.md"), "utf8");
+const docsIndexMd = fs.readFileSync(path.join(repoRoot, "docs", "index.md"), "utf8");
+const expectedThankYou =
+  "This work was supported in part by complimentary access to Google Antigravity and Gemini 4 Carbon to accelerate scientific workflows. I thank the Antigravity team for their generosity.";
+assert.ok(
+  readmeMd.includes(`*${expectedThankYou}*`),
+  "README.md must include the italicized Antigravity thank-you note matching RSSReader"
+);
+assert.ok(
+  docsIndexMd.includes(`*${expectedThankYou}*`),
+  "docs/index.md must include the italicized Antigravity thank-you note matching RSSReader"
+);
+
+const appearanceDlgMatch = indexHtml.match(
+  /<dialog[^>]*id="appearance-dialog"[^>]*>([\s\S]*?)<\/dialog>/
+);
+assert.ok(appearanceDlgMatch, "Missing <dialog id=\"appearance-dialog\"> in src/index.html");
+const appearanceDlgHtml = appearanceDlgMatch[1];
+for (const requiredAboutId of [
+  "options-about-card",
+  "options-about-heading",
+  "options-about-license-badge",
+  "options-about-desc",
+  "options-about-thanks",
+  "link-about-github-repo",
+  "link-about-docs",
+  "link-about-license",
+]) {
+  assert.ok(
+    appearanceDlgHtml.includes(`id="${requiredAboutId}"`),
+    `Options (#appearance-dialog) must contain #${requiredAboutId}`
+  );
+}
+const aboutCardOpenTag = appearanceDlgHtml.match(/<div\b[^>]*id="options-about-card"[^>]*>/);
+assert.ok(aboutCardOpenTag, "Missing #options-about-card opening tag");
+assert.ok(
+  aboutCardOpenTag[0].includes('role="group"') &&
+    aboutCardOpenTag[0].includes('aria-labelledby="options-about-heading"') &&
+    !aboutCardOpenTag[0].includes("aria-label="),
+  `#options-about-card must use role="group" + aria-labelledby="options-about-heading" without prohibited aria-label on generic div: ${aboutCardOpenTag[0]}`
+);
+assert.ok(
+  /<h3\b[^>]*id="options-about-heading"[^>]*>/.test(appearanceDlgHtml),
+  "#options-about-heading must be a semantic <h3> element inside <dialog id=\"appearance-dialog\">"
+);
+assert.ok(
+  appearanceDlgHtml.includes('href="https://github.com/dylanfesta/LectureTranscriber"') &&
+    appearanceDlgHtml.includes('href="https://dylanfesta.github.io/LectureTranscriber/"') &&
+    appearanceDlgHtml.includes('href="https://github.com/dylanfesta/LectureTranscriber/blob/main/LICENSE"'),
+  "Options (#appearance-dialog) must link to the GitHub repository, documentation, and CC0-1.0 LICENSE"
+);
+for (const extAnchorMatch of appearanceDlgHtml.matchAll(/<a\b[^>]*>/g)) {
+  const tag = extAnchorMatch[0];
+  assert.ok(
+    tag.includes('target="_blank"') &&
+      tag.includes('rel="noopener noreferrer"') &&
+      tag.includes("external-link"),
+    `External link in Options must have target="_blank", rel="noopener noreferrer", and class "external-link": ${tag}`
+  );
+}
+assert.equal(i18n.en.options_about_thanks, expectedThankYou);
+assert.ok(
+  i18n.en.options_about_desc.includes("CC0-1.0") &&
+    i18n.it.options_about_desc.includes("CC0-1.0"),
+  "Both EN and IT Options descriptions must explicitly state CC0-1.0"
+);
+assert.ok(
+  i18n.it.options_about_thanks.includes("Google Antigravity") &&
+    i18n.it.options_about_thanks.includes("Gemini 4 Carbon") &&
+    i18n.it.options_about_thanks.includes("Antigravity"),
+  "Italian Options thank-you message must thank Google Antigravity / Gemini 4 Carbon / Antigravity team"
+);
+
+// 13. Verify bilingual English/Italian documentation parity (MkDocs Material + README.md / README.it.md)
+const readmeItMd = fs.readFileSync(path.join(repoRoot, "README.it.md"), "utf8");
+const docsIndexItMd = fs.readFileSync(path.join(repoRoot, "docs", "index.it.md"), "utf8");
+const docsReqs = fs.readFileSync(path.join(repoRoot, "docs", "requirements.txt"), "utf8");
+const mkdocsYml = fs.readFileSync(path.join(repoRoot, "mkdocs.yml"), "utf8");
+
+assert.ok(
+  readmeItMd.includes(`*${i18n.it.options_about_thanks}*`),
+  "README.it.md must include the italicized Italian Antigravity thank-you note"
+);
+assert.ok(
+  docsIndexItMd.includes(`*${i18n.it.options_about_thanks}*`),
+  "docs/index.it.md must include the italicized Italian Antigravity thank-you note"
+);
+assert.ok(
+  readmeMd.includes("README.it.md") &&
+    readmeMd.includes("https://dylanfesta.github.io/LectureTranscriber/it/") &&
+    readmeItMd.includes("README.md") &&
+    readmeItMd.includes("https://dylanfesta.github.io/LectureTranscriber/it/") &&
+    readmeItMd.includes("CC0-1.0"),
+  "README.md and README.it.md must cross-link each other and both EN/IT documentation sites"
+);
+assert.ok(
+  /^mkdocs-static-i18n>=1\.2/m.test(docsReqs),
+  "docs/requirements.txt must include mkdocs-static-i18n>=1.2 for bilingual MkDocs builds"
+);
+assert.ok(
+  !mkdocsYml.includes("default_language:"),
+  "mkdocs.yml must use mkdocs-static-i18n v1.x schema (`default: true` under `languages:`) without removed v0.x `default_language:`"
+);
+assert.ok(
+  mkdocsYml.includes("docs_structure: suffix") &&
+    mkdocsYml.includes("reconfigure_material: true") &&
+    mkdocsYml.includes("reconfigure_search: true") &&
+    mkdocsYml.includes("locale: en") &&
+    mkdocsYml.includes("locale: it") &&
+    mkdocsYml.includes("name: Italiano"),
+  "mkdocs.yml must configure mkdocs-static-i18n suffix mode for English (en) and Italiano (it)"
+);
+
+// Extract all `nav:` page targets and labels from mkdocs.yml and verify 100% EN/IT file & nav_translations parity
+const navBlockMatch = mkdocsYml.match(/^nav:\r?\n([\s\S]*)$/m);
+assert.ok(navBlockMatch, "mkdocs.yml must contain a `nav:` block");
+const navLines = navBlockMatch[1].split(/\r?\n/).filter((l) => l.trim().length > 0 && !l.trim().startsWith("#"));
+const navLabels = [];
+const navPages = [];
+for (const line of navLines) {
+  const itemMatch = line.match(/^\s*-\s+([^:]+):\s*(.*)$/);
+  assert.ok(itemMatch, `Unexpected line inside mkdocs.yml nav block: ${line}`);
+  const label = itemMatch[1].trim().replace(/^["']|["']$/g, "");
+  const target = itemMatch[2].trim().replace(/^["']|["']$/g, "");
+  navLabels.push(label);
+  if (target.endsWith(".md")) {
+    navPages.push(target);
+  }
+}
+assert.ok(navPages.length >= 5, `Expected at least 5 documentation pages in mkdocs.yml nav, got ${navPages.length}`);
+
+const navTransMatch = mkdocsYml.match(/nav_translations:\r?\n((?:[ \t]{12,}[^\r\n]+\r?\n?)+)/);
+assert.ok(navTransMatch, "mkdocs.yml must define `nav_translations:` under `locale: it`");
+const navTranslations = new Map();
+for (const rawLine of navTransMatch[1].split(/\r?\n/)) {
+  if (!rawLine.trim()) continue;
+  const kv = rawLine.match(/^\s*([^:]+):\s*(.+)$/);
+  assert.ok(kv, `Invalid nav_translations entry in mkdocs.yml: ${rawLine}`);
+  const k = kv[1].trim().replace(/^["']|["']$/g, "");
+  const v = kv[2].trim().replace(/^["']|["']$/g, "");
+  assert.ok(v.length > 0, `Empty Italian nav translation for "${k}"`);
+  navTranslations.set(k, v);
+}
+for (const navLabel of navLabels) {
+  assert.ok(
+    navTranslations.has(navLabel),
+    `Missing Italian nav_translations entry in mkdocs.yml for nav item: "${navLabel}"`
+  );
+}
+
+// Verify bidirectional 1:1 parity between docs/*.md, docs/*.it.md, and mkdocs.yml nav (no orphan pages),
+// 4-space-aligned fenced code blocks, zero Python-Markdown `\$` backslash leaks, and valid relative .md links
+const docsDir = path.join(repoRoot, "docs");
+const stripCodeFromMarkdown = (md) =>
+  md
+    .replace(/^([ \t]*)```[^\r\n]*\r?\n[\s\S]*?^\1```[ \t]*$/gm, "")
+    .replace(/``[^`\r\n]+``|`[^`\r\n]+`/g, "");
+
+// Self-check helper: inline triple backticks must never swallow links before a fenced code block
+assert.ok(
+  stripCodeFromMarkdown("Inline (`` ``` ``) then [Guide](installation.md)\n\n```bash\necho [skip](fake.md)\n```\n").includes(
+    "[Guide](installation.md)"
+  ),
+  "stripCodeFromMarkdown must preserve prose links between inline backticks and fenced code blocks"
+);
+
+const allDocFiles = fs
+  .readdirSync(docsDir)
+  .filter((f) => f.endsWith(".md"))
+  .sort();
+const expectedDocFiles = [...navPages, ...navPages.map((p) => p.replace(/\.md$/, ".it.md"))].sort();
+assert.deepEqual(
+  allDocFiles,
+  expectedDocFiles,
+  "Every docs/*.md and docs/*.it.md file must have a 1:1 EN/IT counterpart and be listed in mkdocs.yml nav"
+);
+
+const mdLinkRegex = /(?<!!)\[[^\]]+\]\(([^)]+)\)/g;
+
+for (const relPage of navPages) {
+  const enPath = path.join(docsDir, relPage);
+  const itRelPage = relPage.replace(/\.md$/, ".it.md");
+  const itPath = path.join(docsDir, itRelPage);
+  assert.ok(fs.existsSync(enPath), `Missing English doc file referenced in nav: docs/${relPage}`);
+  assert.ok(fs.existsSync(itPath), `Missing Italian doc translation file: docs/${itRelPage}`);
+
+  const enContent = fs.readFileSync(enPath, "utf8");
+  const itContent = fs.readFileSync(itPath, "utf8");
+  assert.ok(/^#\s+\S+/m.test(enContent), `docs/${relPage} must have a top-level H1 heading`);
+  assert.ok(/^#\s+\S+/m.test(itContent), `docs/${itRelPage} must have a top-level H1 heading`);
+
+  for (const [docLabel, content] of [
+    [`docs/${relPage}`, enContent],
+    [`docs/${itRelPage}`, itContent],
+  ]) {
+    const fenceMatches = [...content.matchAll(/^([ \t]*)```/gm)];
+    assert.equal(fenceMatches.length % 2, 0, `Unbalanced fenced code blocks in ${docLabel}`);
+    for (const fm of fenceMatches) {
+      assert.ok(
+        !fm[1].includes("\t") && fm[1].length % 4 === 0,
+        `${docLabel} contains non-4-space-aligned fenced code block (${fm[1].length} spaces), which breaks Python-Markdown nested blocks`
+      );
+    }
+
+    const cleaned = stripCodeFromMarkdown(content);
+    assert.ok(
+      !cleaned.includes("\\$"),
+      `${docLabel} contains escaped '\\$' outside code spans, which renders a literal backslash in Python-Markdown / MkDocs`
+    );
+
+    mdLinkRegex.lastIndex = 0;
+    let lm;
+    while ((lm = mdLinkRegex.exec(cleaned)) !== null) {
+      const rawHref = lm[1].trim().split(/\s+/)[0];
+      if (
+        rawHref.startsWith("http://") ||
+        rawHref.startsWith("https://") ||
+        rawHref.startsWith("#") ||
+        rawHref.startsWith("mailto:")
+      ) {
+        continue;
+      }
+      const [filePart] = rawHref.split("#");
+      assert.ok(
+        !filePart.endsWith(".it.md"),
+        `${docLabel} must link to canonical default .md filenames (not .it.md) for mkdocs-static-i18n suffix resolution: "${rawHref}"`
+      );
+      const resolvedTarget = path.resolve(path.dirname(path.join(docsDir, relPage)), filePart);
+      assert.ok(
+        fs.existsSync(resolvedTarget),
+        `${docLabel} contains broken relative link "${rawHref}" (missing ${resolvedTarget})`
+      );
+    }
+  }
+}
+
+console.log(`✓ Frontend test suite passed (${enKeys.length} EN/IT keys, ${checkedAttrs} HTML bindings, ${navPages.length} bilingual EN/IT docs pages, XSS, multi-line Markdown, single-block draft resolution, simplified auth/options, CC0/repo/Antigravity credits & sync verified).`);

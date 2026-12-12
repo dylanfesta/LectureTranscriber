@@ -9,6 +9,7 @@ exclude_docs: |
 
 theme:
   name: material
+  language: en
   logo: assets/logo.svg
   favicon: assets/logo.svg
   palette:
@@ -36,6 +37,31 @@ theme:
     - search.highlight
     - content.code.copy
     - content.tabs.link
+
+plugins:
+  - search
+  - i18n:
+      docs_structure: suffix
+      fallback_to_default: true
+      reconfigure_material: true
+      reconfigure_search: true
+      languages:
+        - locale: en
+          default: true
+          name: English
+          build: true
+        - locale: it
+          name: Italiano
+          build: true
+          site_description: "Trascrizione AI multi-scheda di lezioni universitarie, player sincronizzato e riassunti per sezioni basati su Tauri v2, Rust e OpenRouter"
+          nav_translations:
+            Overview: Panoramica
+            Getting Started: Per Iniziare
+            Installation & First Launch: Installazione e Primo Avvio
+            First 5 Minutes: I Primi 5 Minuti
+            User Guide: Guida Utente
+            Speech & Summary Models (Italian Ready): "Modelli Audio e Riassunto (Pronti per l'Italiano)"
+            Synced Workspace, Editing & Exports: "Spazio di Lavoro Sincronizzato, Modifica ed Esportazioni"
 
 markdown_extensions:
   - admonition

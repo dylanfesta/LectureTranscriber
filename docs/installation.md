@@ -18,9 +18,11 @@ Pre-built desktop installers are published on the [**GitHub Releases page**](htt
 
         1. Open the `.dmg` and drag **`LectureTranscriber.app`** into **`/Applications`**.
         2. Run once in **Terminal** to clear the quarantine attribute:
-           ```bash
-           xattr -cr /Applications/LectureTranscriber.app
-           ```
+
+            ```bash
+            xattr -cr /Applications/LectureTranscriber.app
+            ```
+
         3. Launch **LectureTranscriber** normally from **Applications**.
 
 === "Linux (Ubuntu, Debian, Fedora & AppImage)"

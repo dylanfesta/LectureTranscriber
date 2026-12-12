@@ -35,4 +35,4 @@ When **Clean transcript text** or **Summarize into self-contained lecture sectio
 | **Llama 3.3 70B Instruct** | `meta-llama/llama-3.3-70b-instruct` | Strong open-weights alternative for multilingual cleanup and summarization. |
 
 !!! tip "Spending-Cap Friendly Token Budgeting"
-    Reasoning models like **Gemini 4 Hydrogen** and **Gemini 4 Neon** advertise up to 1M max output tokens on OpenRouter. LectureTranscriber automatically caps `max_tokens` (`16384`, with automatic step-up or low-effort reasoning recovery when needed) so keys with a small \$2–\$5 spending cap are never rejected with `HTTP 402` credit-reservation errors.
+    Reasoning models like **Gemini 4 Hydrogen** and **Gemini 4 Neon** advertise up to 1M max output tokens on OpenRouter. LectureTranscriber automatically caps `max_tokens` (`16384`, with automatic step-up or low-effort reasoning recovery when needed) so keys with a small $2–$5 spending cap are never rejected with `HTTP 402` credit-reservation errors.

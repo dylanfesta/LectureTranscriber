@@ -37,7 +37,7 @@ Both transcript sentences and summary sections are editable inline:
 - **Boundary Auto-Save**: Open edits also save automatically before switching tabs, closing a tab, opening the Export dialog, or running **Clean & Summarize**. Press `Ctrl+Enter` (`Cmd+Enter` on macOS) to save immediately, or `Esc` / `Cancel` to discard changes on the active block.
 - **Supported Markdown**:
     - *Transcript sentences*: Plain text, multi-line breaks, `**bold**`, `*italic*`, `` `code` ``, and `==highlight==`.
-    - *Summary sections*: Section title plus headings (`###`), bullet and numbered lists, blockquotes (`>`), fenced code blocks (` ``` `), and inline Markdown.
+    - *Summary sections*: Section title plus headings (`###`), bullet and numbered lists, blockquotes (`>`), fenced code blocks (`` ``` ``), and inline Markdown.
 
 ---
 
@@ -48,6 +48,7 @@ Click **⚙ Options** (*Opzioni* in Italian) in the top header to customize:
 - **Dark & Light Modes** across **4 Color Palettes**: *Slate Blue*, *Botanical Green*, *Dandelion Gold*, and *Warm Salmon*.
 - **Reading Typography**: *Sans-serif* or *Academic Serif* at four scales (`SM`, `MD`, `LG`, `XL`).
 - **Stored API Keys**: Inspect saved disk (`secrets.enc`) and session keys, remove an individual provider key (`×`), or click **🗑 Delete Stored Keys** to wipe `secrets.enc` and clear active keys from memory.
+- **Open Source, CC0-1.0 License & Acknowledgments**: View the **CC0-1.0** public-domain license notice, the acknowledgment thanking the **Google Antigravity** team, and direct links to the [GitHub Repository](https://github.com/dylanfesta/LectureTranscriber), [Documentation](https://dylanfesta.github.io/LectureTranscriber/), and [CC0-1.0 License](https://github.com/dylanfesta/LectureTranscriber/blob/main/LICENSE).
 
 ---
 

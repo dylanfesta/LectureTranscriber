@@ -45,6 +45,13 @@ window.LECTURE_I18N = {
     options_delete_single_confirm_prefix: "Permanently remove the stored API key for ",
     options_remove_single_key_aria: "Remove stored API key for ",
     options_delete_confirm_btn: "Confirm Delete",
+    options_about_heading: "Open Source & Public Domain",
+    options_about_license_badge: "CC0-1.0 License",
+    options_about_desc: "LectureTranscriber is free, open-source software dedicated to the public domain under the CC0-1.0 license (no rights reserved). Source code, releases, and documentation are hosted on GitHub.",
+    options_about_thanks: "This work was supported in part by complimentary access to Google Antigravity and Gemini 4 Carbon to accelerate scientific workflows. I thank the Antigravity team for their generosity.",
+    options_about_repo_link: "GitHub Repository ↗",
+    options_about_docs_link: "Documentation ↗",
+    options_about_license_link: "CC0-1.0 License ↗",
 
     // Simplified Auth / API Key Modal
     auth_modal_title: "API Key",
@@ -291,6 +298,13 @@ window.LECTURE_I18N = {
     options_delete_single_confirm_prefix: "Rimuovere definitivamente la chiave API salvata per ",
     options_remove_single_key_aria: "Rimuovi chiave API salvata per ",
     options_delete_confirm_btn: "Conferma Eliminazione",
+    options_about_heading: "Open Source e Pubblico Dominio",
+    options_about_license_badge: "Licenza CC0-1.0",
+    options_about_desc: "LectureTranscriber è un software libero e open-source dedicato al pubblico dominio con licenza CC0-1.0 (nessun diritto riservato). Codice sorgente, versioni e documentazione sono disponibili su GitHub.",
+    options_about_thanks: "Questo lavoro è stato supportato in parte dall'accesso gratuito a Google Antigravity e Gemini 4 Carbon per accelerare i flussi di lavoro scientifici. Ringrazio il team di Antigravity per la loro generosità.",
+    options_about_repo_link: "Repository GitHub ↗",
+    options_about_docs_link: "Documentazione ↗",
+    options_about_license_link: "Licenza CC0-1.0 ↗",
 
     // Simplified Auth / API Key Modal
     auth_modal_title: "Chiave API",

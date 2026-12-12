@@ -508,6 +508,16 @@ if (typeof document !== "undefined") {
       if (key) el.setAttribute("aria-label", t(key));
     });
 
+    const aboutDocsLink = document.getElementById("link-about-docs");
+    if (aboutDocsLink) {
+      aboutDocsLink.setAttribute(
+        "href",
+        state.uiLang === "it"
+          ? "https://dylanfesta.github.io/LectureTranscriber/it/"
+          : "https://dylanfesta.github.io/LectureTranscriber/"
+      );
+    }
+
     if (state.selectedLocalFilename) {
       const dzTxt = document.getElementById("dropzone-status-text");
       if (dzTxt) dzTxt.textContent = `✓ ${state.selectedLocalFilename}`;
@@ -3433,6 +3443,37 @@ if (typeof document !== "undefined") {
       openProviderPortalUrl(selectedPid);
     });
 
+    // External links (e.g. GitHub repo, Documentation, CC0-1.0 License in Options):
+    // open via OS browser through `/api/open-url` on primary click (including keyboard Enter
+    // and WebKit Text-node targets) and middle-click (`auxclick`) inside Tauri desktop WebView.
+    const handleExternalLinkActivation = (ev) => {
+      const isPrimaryClick = ev.type === "click" && ev.button === 0;
+      const isMiddleClick = ev.type === "auxclick" && ev.button === 1;
+      if (!isPrimaryClick && !isMiddleClick) return;
+      const targetEl =
+        ev.target instanceof Element
+          ? ev.target
+          : ev.target && ev.target.parentElement instanceof Element
+            ? ev.target.parentElement
+            : null;
+      if (!targetEl) return;
+      const extLink = targetEl.closest("a.external-link");
+      if (extLink && getTauriInvoke()) {
+        const href = (extLink.getAttribute("href") || "").trim();
+        if (href.startsWith("http://") || href.startsWith("https://")) {
+          ev.preventDefault();
+          apiFetch("/api/open-url", {
+            method: "POST",
+            body: JSON.stringify({ url: href }),
+          }).catch(() => {
+            window.open(href, "_blank", "noopener,noreferrer");
+          });
+        }
+      }
+    };
+    document.addEventListener("click", handleExternalLinkActivation);
+    document.addEventListener("auxclick", handleExternalLinkActivation);
+
     // Appearance controls
     document.querySelectorAll("[data-set-theme]").forEach((btn) => {
       btn.addEventListener("click", () => setAppearanceAttr("data-theme", "lt_theme", btn.getAttribute("data-set-theme")));
@@ -4209,7 +4250,11 @@ if (typeof document !== "undefined") {
       if (dirCode) dirCode.textContent = state.dataDir;
 
       // Sync UI language from stored settings if localStorage wasn't explicitly set
-      if (!localStorage.getItem("lt_ui_lang") && (state.settings.ui_language === "it" || state.settings.ui_language === "en")) {
+      let storedUiLang = null;
+      try {
+        storedUiLang = localStorage.getItem("lt_ui_lang");
+      } catch (_e) {}
+      if (!storedUiLang && (state.settings.ui_language === "it" || state.settings.ui_language === "en")) {
         state.uiLang = state.settings.ui_language;
       }
 

@@ -1,5 +1,7 @@
 # LectureTranscriber
 
+🌐 **Language / Lingua:** **English** · [**🇮🇹 Leggi la documentazione in Italiano →**](https://dylanfesta.github.io/LectureTranscriber/it/) *(or use the language switcher in the top header)*
+
 ## Intro
 
 **LectureTranscriber** is a cross-platform, multi-tab **Tauri v2 + Rust** desktop application for turning recorded university lectures and academic talks into an inspectable, synced, and editable study workspace—using cloud Speech-to-Text and LLM APIs on **OpenRouter** (or equivalent gateways), with **zero local Whisper or heavy local model downloads required**.
@@ -10,6 +12,8 @@ Load lectures in **three formats**:
 2. **Local Video Files** (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`, `.m4v`).
 3. **Local Audio Files** (`.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.aac`).
 
+*This work was supported in part by complimentary access to Google Antigravity and Gemini 4 Carbon to accelerate scientific workflows. I thank the Antigravity team for their generosity.*
+
 ```mermaid
 flowchart LR
     SRC["1. Lecture Source\n(YouTube Link, Video File, Audio File)"] --> AUDIO["2. FFmpeg 16 kHz Trace\n(Silence-Aware ~10 min Chunks)"]
@@ -19,7 +23,7 @@ flowchart LR
 ```
 
 !!! warning "Experimental Alpha Software & API Spending Limits"
-    - **Set an API Key Spending Cap**: Transcribing an hour of lecture audio typically costs only a few cents on OpenRouter. Because this is early alpha software, **always use an API key configured with a small maximum spending limit** (for example, a \$2–\$5 cap on OpenRouter).
+    - **Set an API Key Spending Cap**: Transcribing an hour of lecture audio typically costs only a few cents on OpenRouter. Because this is early alpha software, **always use an API key configured with a small maximum spending limit** (for example, a $2–$5 cap on OpenRouter).
     - **Provided As-Is**: Released into the public domain under **CC0-1.0** without warranty of any kind—use at your own risk!
 
 ---
