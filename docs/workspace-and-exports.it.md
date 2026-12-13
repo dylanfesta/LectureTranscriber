@@ -16,7 +16,7 @@ Terminata la trascrizione, la scheda del progetto apre lo **Spazio di Lavoro a 3
 
 - **Evidenziazione Discreta della Frase Attiva**: Evidenzia con precisione la frase pronunciata in quel momento e mantiene l'evidenziazione durante le brevi pause di respiro del docente evitando qualsiasi sfarfallio.
 - **Salto Rapido con Clic Singolo**: Fai **clic singolo in qualsiasi punto di una frase** (o sul suo badge temporale `[MM:SS]`) per spostare direttamente il player video/audio al timestamp di quella frase. La normale selezione del testo tramite trascinamento o `Maiusc+Clic` continua a funzionare liberamente senza attivare salti indesiderati.
-- **Ricerca nella Trascrizione per Scheda**: Filtra istantaneamente le frasi nella scheda attiva mantenendo indipendente il filtro di ricerca di ciascuna scheda aperta.
+- **Ricerca nella Trascrizione per Scheda**: Clicca sull'icona della lente d'ingrandimento (`🔍`) a sinistra di **Esporta Trascrizione** per aprire o chiudere la barra di ricerca non sensibile alle maiuscole/minuscole (chiusa per impostazione predefinita), filtrando ed evidenziando le frasi nella scheda attiva in modo indipendente dalle altre schede.
 
 ---
 
@@ -25,6 +25,7 @@ Terminata la trascrizione, la scheda del progetto apre lo **Spazio di Lavoro a 3
 - Mostra sezioni autonome della lezione della durata di **almeno 1–2+ minuti di audio ciascuna** (`60s`–`300s+`), corrispondenti a 1–2 slide o a un sotto-argomento coerente della lezione.
 - **Sync Lento Sezione per Sezione**: Avanza con calma da una sezione alla successiva man mano che la lezione procede.
 - **Salto ai Punti Chiave con Clic Singolo**: Fai **clic singolo in qualsiasi punto di una scheda del riassunto** (o sul suo intervallo temporale) per portare il player all'inizio di quella sezione e allineare automaticamente la trascrizione.
+- **Ricerca nel Riassunto per Scheda**: Clicca sull'icona della lente d'ingrandimento (`🔍`) a sinistra di **Esporta Riassunto** per aprire o chiudere la barra di ricerca non sensibile alle maiuscole/minuscole (chiusa per impostazione predefinita), filtrando ed evidenziando titoli e testo Markdown delle sezioni nella scheda attiva.
 
 ---
 

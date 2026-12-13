@@ -4,11 +4,14 @@
 
 ## Intro
 
-**LectureTranscriber** is a cross-platform, multi-tab **Tauri v2 + Rust** desktop application for turning recorded university lectures and academic talks into an inspectable, synced, and editable study workspace—using cloud Speech-to-Text and LLM APIs on **OpenRouter** (or equivalent gateways), with **zero local Whisper or heavy local model downloads required**.
+**LectureTranscriber** is a cross-platform **Tauri v2 + Rust** desktop application for turning recorded university lectures and academic talks into an inspectable, synced, and editable study workspace—using cloud Speech-to-Text and LLM APIs on **OpenRouter** (or equivalent gateways), with **no local model downloads required**.
+
+!!! info "Requires an API Key"
+    To use this application, you need an OpenRouter API key. You can get one by signing up on [OpenRouter](https://openrouter.ai/) and adding a payment method. Then go to the API Keys section and generate a new API key. Finally, set a spending limit of $2–$5 to avoid unexpected costs.
 
 Load lectures in **three formats**:
 
-1. **YouTube Links** (`youtube.com/watch?v=...`, `youtu.be/...`, `youtube.com/live/...` — downloaded locally via `yt-dlp`, with automatic standalone `yt-dlp` updates and optional browser-session cookie fallback).
+1. **YouTube Links** (`youtube.com/watch?v=...`, `youtu.be/...`, `youtube.com/live/...` — downloaded locally via `yt-dlp`, with automatic standalone `yt-dlp` updates).
 2. **Local Video Files** (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`, `.m4v`).
 3. **Local Audio Files** (`.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.aac`).
 
@@ -30,8 +33,8 @@ flowchart LR
 
 ## Key Highlights
 
-- **Cloud-Only Speech-to-Text (Zero Local Models Needed)**:
-    - Extracts a compact 16 kHz mono speech trace via `ffmpeg` and splits multi-hour lectures at natural speaker pauses (`silencedetect`) with exact cumulative timestamp offsets.
+- **Cloud-Only Speech-to-Text**:
+    - Automatically extracts a compact 16 kHz mono speech trace via `ffmpeg` and splits multi-hour lectures at natural speaker pauses (`silencedetect`) with exact cumulative timestamp offsets.
     - First-class presets for **Whisper Large V3 Turbo**, **Whisper Large V3**, **MAI-Transcribe 2.5**, **ElevenLabs Scribe v2**, and **NVIDIA Parakeet (TDT 0.6B v3)**.
 - **Italian & Multilingual First**:
     - Complete bilingual User Interface (**English `EN`** & **Italiano `IT`**).
@@ -40,11 +43,11 @@ flowchart LR
     - Index-locked LLM transcript cleanup removes spoken disfluencies and fixes academic terminology without shifting sentence timestamps or overwriting manual edits.
     - Summarizes lectures into self-contained sections spanning **at least 1–2+ minutes of audio each** (matching 1–2 slides or a coherent subsection), with built-in presets including **Gemini 4 Hydrogen**, **Gemini 4 Neon**, **Gemini 2.5 Flash**, **GPT-4o Mini**, **Claude 3.5 Haiku**, and **Llama 3.3 70B**.
 - **Multi-Tab 3-Pane Synced Player, Single-Block Markdown Editor & Exports**:
-    - Keep multiple lecture projects open simultaneously in tabs while new recordings transcribe in the background.
+    - Keep multiple lectures open simultaneously in separate tabs.
     - **Single-click** any transcript sentence or summary section card to jump the player directly to that keypoint.
-    - **Subtle active sentence highlight** in the transcript alongside a **slower section-to-section highlight** in the summary.
-    - Edit text and lightweight Markdown inline—only one block is editable at a time, automatically closing and saving the previous block when you open another.
-    - Export **Transcripts** (`.md`, `.txt`, `.srt`), **Section Summaries** (`.md`, `.txt`), and **Video Frames as `.png`** slides right from the player navigator.
+    - **Active sentence highlight** in the transcript and summary.
+    - Edit text and Markdown directly inline.
+    - Export **Transcripts** (`.md`, `.txt`, `.srt`), **Section Summaries** (`.md`, `.txt`), and **Video Frames as `.png` images** right from the player navigator.
 
 ---
 
@@ -59,13 +62,17 @@ flowchart LR
 
 ## FAQs
 
+### Is it free?
+
+**Yes and no.** The application itself is free, but it requires an API key to work. Providers like OpenRouter offer pay-as-you-go pricing, though you do need to sign up and add credits.
+
+### Oh no! So how much does it cost?!?
+
+In my tests, transcribing a video with summaries, etc., costs around 30–40 cents. You can reduce the cost even further by skipping transcript cleanup and summaries.
+
 ### Do I need a GPU or gigabytes of disk space for local Whisper models?
 
 No! LectureTranscriber is strictly **API-only** for Speech-to-Text and optional LLM summarization. Your computer only runs `ffmpeg` locally to extract a lightweight 16 kHz mono audio trace (a few megabytes per lecture) and `yt-dlp` when downloading YouTube links.
-
-### Can I use a single API key for both Speech-to-Text and Section Summaries?
-
-Yes. With **OpenRouter** (the default provider), one single `sk-or-v1-...` API key routes all 5 Speech-to-Text models (`/api/v1/audio/transcriptions`) as well as all Cleanup & Summarization LLMs (`/api/v1/chat/completions`). You can also store additional keys for direct providers (Groq, ElevenLabs Direct, OpenAI, or custom gateways) and switch or delete them anytime in **⚙ Options → Stored API Keys**.
 
 ### What happens if YouTube blocks anonymous `yt-dlp` downloads?
 

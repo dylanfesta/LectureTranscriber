@@ -61,6 +61,84 @@ impl Drop for VaultKeyMaterial {
     }
 }
 
+/// Strips harmless accidental wrappers (outer whitespace, matching quotes/backticks,
+/// or a leading `Authorization:` / `Bearer ` prefix) and rejects prose, stray quotes,
+/// internal whitespace, or non-ASCII/control characters that would break HTTP auth headers.
+pub fn sanitize_and_validate_api_key(raw: &str) -> Result<String, CryptoError> {
+    let mut s = raw.trim();
+    if s.is_empty() {
+        return Err(CryptoError::ValueError(
+            "API key cannot be empty.".to_string(),
+        ));
+    }
+
+    fn strip_matching_wrappers(mut v: &str) -> &str {
+        loop {
+            let trimmed = v.trim();
+            let next = if let Some(inner) = trimmed.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
+                inner
+            } else if let Some(inner) = trimmed.strip_prefix('\'').and_then(|x| x.strip_suffix('\'')) {
+                inner
+            } else if let Some(inner) = trimmed.strip_prefix('`').and_then(|x| x.strip_suffix('`')) {
+                inner
+            } else if let Some(inner) = trimmed.strip_prefix('\u{201c}').and_then(|x| x.strip_suffix('\u{201d}')) {
+                inner
+            } else if let Some(inner) = trimmed.strip_prefix('\u{2018}').and_then(|x| x.strip_suffix('\u{2019}')) {
+                inner
+            } else {
+                return trimmed;
+            };
+            if next.len() == trimmed.len() {
+                return trimmed;
+            }
+            v = next;
+        }
+    }
+
+    s = strip_matching_wrappers(s);
+
+    // Strip optional `Authorization:` header name (byte-slice safe for any UTF-8 input)
+    if s.as_bytes()
+        .get(..14)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"authorization:"))
+    {
+        s = s[14..].trim();
+    }
+    // Strip optional `Bearer ` prefix
+    if s.as_bytes()
+        .get(..6)
+        .is_some_and(|b| b.eq_ignore_ascii_case(b"bearer"))
+        && s.as_bytes().get(6).is_some_and(|b| b.is_ascii_whitespace())
+    {
+        s = s[6..].trim();
+    }
+
+    s = strip_matching_wrappers(s);
+
+    if s.is_empty() {
+        return Err(CryptoError::ValueError(
+            "API key cannot be empty.".to_string(),
+        ));
+    }
+    if s.chars().any(|c| c.is_whitespace()) {
+        return Err(CryptoError::ValueError(
+            "Invalid API key: contains spaces or extra text. Paste only the raw key (e.g. sk-or-v1-...) without surrounding words, quotes, or backticks.".to_string(),
+        ));
+    }
+    if s.chars().any(|c| matches!(c, '"' | '\'' | '`' | '\u{201c}' | '\u{201d}' | '\u{2018}' | '\u{2019}')) {
+        return Err(CryptoError::ValueError(
+            "Invalid API key: contains stray quotes or backticks. Paste only the raw key (e.g. sk-or-v1-...).".to_string(),
+        ));
+    }
+    if s.chars().any(|c| !c.is_ascii() || c.is_ascii_control()) {
+        return Err(CryptoError::ValueError(
+            "Invalid API key: contains unsupported or non-ASCII characters. Paste only the raw key.".to_string(),
+        ));
+    }
+
+    Ok(s.to_string())
+}
+
 #[derive(Clone)]
 pub struct CryptoStore {
     secret_path: Arc<RwLock<PathBuf>>,
@@ -211,12 +289,13 @@ impl CryptoStore {
         let map = self.effective_unlocked_map();
         if let Some(k) = map.get(&clean_id) {
             if !k.is_empty() {
-                return Some(k.clone());
+                return Some(sanitize_and_validate_api_key(k).unwrap_or_else(|_| k.clone()));
             }
         }
         // Only fall back to the primary unlocked key for `custom` gateways
         if clean_id == "custom" {
-            return Self::select_primary_key(&map);
+            return Self::select_primary_key(&map)
+                .map(|k| sanitize_and_validate_api_key(&k).unwrap_or(k));
         }
         None
     }
@@ -307,19 +386,14 @@ impl CryptoStore {
         provider_id: Option<&str>,
         api_key: &str,
     ) -> Result<(), CryptoError> {
-        let clean_key = api_key.trim();
-        if clean_key.is_empty() {
-            return Err(CryptoError::ValueError(
-                "API key cannot be empty.".to_string(),
-            ));
-        }
+        let clean_key = sanitize_and_validate_api_key(api_key)?;
         let pid = provider_id
             .map(|s| s.trim().to_lowercase())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "openrouter".to_string());
 
         if let Ok(mut sguard) = self.session_provider_keys.write() {
-            sguard.insert(pid, clean_key.to_string());
+            sguard.insert(pid, clean_key);
         }
         Ok(())
     }
@@ -628,12 +702,7 @@ impl CryptoStore {
         iterations: u32,
     ) -> Result<(), CryptoError> {
         let _guard = self.mutation_lock.lock().unwrap();
-        let clean_key = api_key.trim();
-        if clean_key.is_empty() {
-            return Err(CryptoError::ValueError(
-                "API key cannot be empty.".to_string(),
-            ));
-        }
+        let clean_key = sanitize_and_validate_api_key(api_key)?;
 
         let pid = provider_id
             .map(|s| s.trim().to_lowercase())
@@ -812,5 +881,51 @@ impl CryptoStore {
         if secret_path.exists() {
             let _ = fs::remove_file(secret_path);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_sanitize_and_validate_api_key_cleans_wrappers_and_rejects_prose() {
+        // Safe auto-cleanup cases
+        assert_eq!(
+            sanitize_and_validate_api_key("  sk-or-v1-abc123 \n").unwrap(),
+            "sk-or-v1-abc123"
+        );
+        assert_eq!(
+            sanitize_and_validate_api_key("\"sk-or-v1-abc123\"").unwrap(),
+            "sk-or-v1-abc123"
+        );
+        assert_eq!(
+            sanitize_and_validate_api_key("'sk-or-v1-abc123'").unwrap(),
+            "sk-or-v1-abc123"
+        );
+        assert_eq!(
+            sanitize_and_validate_api_key("`sk-or-v1-abc123`").unwrap(),
+            "sk-or-v1-abc123"
+        );
+        assert_eq!(
+            sanitize_and_validate_api_key("\u{201c}sk-or-v1-abc123\u{201d}").unwrap(),
+            "sk-or-v1-abc123"
+        );
+        assert_eq!(
+            sanitize_and_validate_api_key("Bearer sk-or-v1-abc123").unwrap(),
+            "sk-or-v1-abc123"
+        );
+        assert_eq!(
+            sanitize_and_validate_api_key("Authorization: Bearer \"sk-or-v1-abc123\"").unwrap(),
+            "sk-or-v1-abc123"
+        );
+
+        // Rejected cases: prose / extra words, stray quotes, non-ASCII, empty
+        assert!(sanitize_and_validate_api_key("").is_err());
+        assert!(sanitize_and_validate_api_key("\"\"").is_err());
+        assert!(sanitize_and_validate_api_key("my key is sk-or-v1-abc123").is_err());
+        assert!(sanitize_and_validate_api_key("my key is `sk-or-v1-abc123`").is_err());
+        assert!(sanitize_and_validate_api_key("sk-or-v1-\"abc123").is_err());
+        assert!(sanitize_and_validate_api_key("sk-or-v1-abc\u{2026}123").is_err());
     }
 }

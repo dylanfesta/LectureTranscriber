@@ -44,7 +44,7 @@
       <div>
         <div class="brand-title-row">
           <h1>LectureTranscriber</h1>
-          <span class="badge badge-muted" id="app-version-badge">v0.1.0-alpha.3</span>
+          <span class="badge badge-muted" id="app-version-badge">v0.1.0-alpha.4</span>
         </div>
         <p class="subtitle" data-i18n="app_subtitle">Multi-Tab AI Lecture Transcription, Synced Player &amp; Slide-Section Summaries</p>
       </div>
@@ -367,177 +367,348 @@
          VIEW 3: 3-PANE SYNCED WORKSPACE (PLAYER + TRANSCRIPT + SUMMARY)
          ====================================================================== -->
     <section id="view-workspace" class="workspace-shell hidden" data-view-mode="split">
-      <!-- LEFT COLUMN: MEDIA PLAYER + NAVIGATOR + METADATA -->
-      <div class="player-column">
-        <div class="player-card">
-          <!-- Video Stage (for YouTube & Local Videos) -->
-          <div class="video-stage" id="video-player-stage">
-            <video id="lecture-video" crossorigin="anonymous" controls playsinline preload="metadata"></video>
-          </div>
+      <!-- RESIZABLE & SNAP-COLLAPSIBLE 3-COLUMN STAGE -->
+      <div class="workspace-columns-row" id="workspace-columns-row">
+        <!-- COLLAPSED VERTICAL BAR WITH HANDLE: PLAYER -->
+        <div
+          class="collapsed-column-bar hidden"
+          id="workspace-collapsed-player"
+          data-collapsed-column="player"
+          data-expand-dir="right"
+          role="button"
+          tabindex="0"
+          aria-expanded="false"
+          aria-controls="workspace-col-player"
+          aria-label="Pull or click to expand Player column"
+          data-i18n-aria-label="col_expand_player_aria"
+          data-i18n-title="col_expand_player_aria"
+        >
+          <span class="collapsed-column-handle" aria-hidden="true">
+            <span class="collapsed-column-grip"></span>
+          </span>
+        </div>
 
-          <!-- Audio Stage (for Audio-Only Recordings) -->
-          <div class="audio-stage hidden" id="audio-player-stage">
-            <div class="audio-wave-emblem" aria-hidden="true">🎙</div>
-            <strong id="audio-stage-title" data-i18n="audio_lecture_banner">Audio Lecture Recording</strong>
-            <audio id="lecture-audio" crossorigin="anonymous" controls preload="metadata"></audio>
-          </div>
-
-          <!-- Navigator Bar (with Video Frame Export as PNG!) -->
-          <div class="player-navigator">
-            <div class="nav-transport-group">
-              <button type="button" class="btn btn-xs btn-primary" id="btn-nav-play-pause" data-i18n="nav_play">Play</button>
-              <button type="button" class="btn btn-xs btn-secondary" id="btn-nav-back10" data-i18n="nav_back10">−10s</button>
-              <button type="button" class="btn btn-xs btn-secondary" id="btn-nav-fwd10" data-i18n="nav_fwd10">+10s</button>
-              <span class="time-readout" id="nav-time-readout">00:00 / 00:00</span>
-            </div>
-
-            <div class="nav-tools-group">
-              <select id="select-playback-rate" class="select select-sm" style="width: auto;" aria-label="Playback Speed">
-                <option value="0.75">0.75×</option>
-                <option value="1" selected>1.0×</option>
-                <option value="1.25">1.25×</option>
-                <option value="1.5">1.5×</option>
-                <option value="1.75">1.75×</option>
-                <option value="2">2.0×</option>
-              </select>
-
+        <!-- LEFT COLUMN: MEDIA PLAYER + NAVIGATOR + METADATA -->
+        <div class="player-column workspace-column" id="workspace-col-player" data-column-id="player">
+          <div class="player-card">
+            <div class="pane-header player-pane-header">
+              <div class="pane-title-group">
+                <h3 data-i18n="player_pane_title">Player + Lecture Info</h3>
+              </div>
               <button
                 type="button"
-                class="btn btn-xs btn-secondary btn-sync-toggle"
-                id="btn-toggle-follow-sync"
-                aria-pressed="true"
-                data-i18n="nav_follow_sync"
+                class="btn-col-close"
+                data-close-column="player"
+                aria-label="Close player column"
+                data-i18n-aria-label="col_close_player_title"
+                data-i18n-title="col_close_player_title"
+              >✕</button>
+            </div>
+
+            <!-- Video Stage (for YouTube & Local Videos) -->
+            <div class="video-stage" id="video-player-stage">
+              <video id="lecture-video" crossorigin="anonymous" controls playsinline preload="metadata"></video>
+            </div>
+
+            <!-- Audio Stage (for Audio-Only Recordings) -->
+            <div class="audio-stage hidden" id="audio-player-stage">
+              <div class="audio-wave-emblem" aria-hidden="true">🎙</div>
+              <strong id="audio-stage-title" data-i18n="audio_lecture_banner">Audio Lecture Recording</strong>
+              <audio id="lecture-audio" crossorigin="anonymous" controls preload="metadata"></audio>
+            </div>
+
+            <!-- Navigator Bar (with Video Frame Export as PNG!) -->
+            <div class="player-navigator">
+              <div class="nav-transport-group">
+                <button type="button" class="btn btn-xs btn-primary" id="btn-nav-play-pause" data-i18n="nav_play">Play</button>
+                <button type="button" class="btn btn-xs btn-secondary" id="btn-nav-back10" data-i18n="nav_back10">−10s</button>
+                <button type="button" class="btn btn-xs btn-secondary" id="btn-nav-fwd10" data-i18n="nav_fwd10">+10s</button>
+                <span class="time-readout" id="nav-time-readout">00:00 / 00:00</span>
+              </div>
+
+              <div class="nav-tools-group">
+                <select id="select-playback-rate" class="select select-sm" style="width: auto;" aria-label="Playback Speed">
+                  <option value="0.75">0.75×</option>
+                  <option value="1" selected>1.0×</option>
+                  <option value="1.25">1.25×</option>
+                  <option value="1.5">1.5×</option>
+                  <option value="1.75">1.75×</option>
+                  <option value="2">2.0×</option>
+                </select>
+
+                <button
+                  type="button"
+                  class="btn btn-xs btn-secondary btn-sync-toggle"
+                  id="btn-toggle-follow-sync"
+                  aria-pressed="true"
+                  data-i18n="nav_follow_sync"
+                >
+                  Follow Sync
+                </button>
+
+                <!-- Video-Only: Export Frame as PNG -->
+                <span id="video-frame-export-group" style="display: inline-flex; gap: 0.25rem;">
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-outline"
+                    id="btn-export-frame-png"
+                    data-i18n="nav_export_frame_png"
+                  >
+                    🖼 Export Frame as PNG
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-xs btn-ghost"
+                    id="btn-export-frame-save-as"
+                    title="Save PNG Frame As..."
+                    data-i18n-title="nav_save_frame_as"
+                  >
+                    📂
+                  </button>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lecture Metadata & On-Demand AI Section Summary Controls -->
+          <div class="meta-card">
+            <div class="meta-title-row">
+              <h3 id="workspace-project-title">Lecture Title</h3>
+            </div>
+
+            <div class="meta-kv-grid">
+              <div class="meta-kv-item">
+                <span class="meta-kv-label" data-i18n="meta_language">Spoken Language</span>
+                <span class="meta-kv-val" id="meta-val-language">it</span>
+              </div>
+              <div class="meta-kv-item">
+                <span class="meta-kv-label" data-i18n="meta_model">STT Model</span>
+                <span class="meta-kv-val" id="meta-val-model">Whisper Large V3 Turbo</span>
+              </div>
+              <div class="meta-kv-item">
+                <span class="meta-kv-label" data-i18n="meta_duration">Duration</span>
+                <span class="meta-kv-val" id="meta-val-duration">00:00</span>
+              </div>
+              <div class="meta-kv-item">
+                <span class="meta-kv-label"><span data-i18n="meta_sentences">Sentences</span> / <span data-i18n="meta_sections">Summary Sections</span></span>
+                <span class="meta-kv-val" id="meta-val-counts">0 / 0</span>
+              </div>
+            </div>
+
+            <!-- View Mode Switcher + On-Demand Clean & Summarize -->
+            <div style="border-top: 1px solid var(--border); padding-top: 0.6rem; display: flex; flex-direction: column; gap: 0.5rem;">
+              <div class="segmented-row">
+                <button type="button" class="btn btn-xs btn-secondary active" data-layout-mode="split" data-i18n="view_split">Split View</button>
+                <button type="button" class="btn btn-xs btn-secondary" data-layout-mode="transcript" data-i18n="view_transcript_only">Transcript Focus</button>
+                <button type="button" class="btn btn-xs btn-secondary" data-layout-mode="summary" data-i18n="view_summary_only">Summary Focus</button>
+              </div>
+
+              <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
+                <select
+                  id="workspace-llm-model"
+                  class="select select-sm"
+                  style="width: auto; flex: 1; min-width: 150px;"
+                  aria-label="Cleanup &amp; Summarization LLM"
+                  data-i18n-title="llm_model_label"
+                ></select>
+                <select id="workspace-min-section-sec" class="select select-sm" style="width: auto; flex: 1; min-width: 135px;">
+                  <option value="60" data-i18n="min_sec_60">At least 1 min (60s per section)</option>
+                  <option value="90" data-i18n="min_sec_90">At least 1.5 min (~90s per section)</option>
+                  <option value="120" selected data-i18n="min_sec_120">At least 2 min (120s per section)</option>
+                  <option value="180" data-i18n="min_sec_180">At least 3 min (180s per section)</option>
+                  <option value="240" data-i18n="min_sec_240">At least 4 min (240s per section)</option>
+                  <option value="300" data-i18n="min_sec_300">At least 5 min (300s per section)</option>
+                </select>
+                <button type="button" class="btn btn-xs btn-outline" id="btn-rerun-summarize" data-i18n="rerun_ai_btn">
+                  ✨ Clean &amp; Summarize Sections
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RESIZER 1 (Player <-> Transcript) -->
+        <div
+          class="column-resizer"
+          id="workspace-resizer-1"
+          data-resizer-slot="1"
+          role="separator"
+          aria-orientation="vertical"
+          tabindex="0"
+          aria-label="Resize columns"
+          data-i18n-aria-label="col_resizer_aria"
+          data-i18n-title="col_resizer_aria"
+        >
+          <span class="column-resizer-grip" aria-hidden="true"></span>
+        </div>
+
+        <!-- COLLAPSED VERTICAL BAR WITH HANDLE: TRANSCRIPT -->
+        <div
+          class="collapsed-column-bar hidden"
+          id="workspace-collapsed-transcript"
+          data-collapsed-column="transcript"
+          data-expand-dir="both"
+          role="button"
+          tabindex="0"
+          aria-expanded="false"
+          aria-controls="workspace-col-transcript"
+          aria-label="Pull or click to expand Transcript column"
+          data-i18n-aria-label="col_expand_transcript_aria"
+          data-i18n-title="col_expand_transcript_aria"
+        >
+          <span class="collapsed-column-handle" aria-hidden="true">
+            <span class="collapsed-column-grip"></span>
+          </span>
+        </div>
+
+        <!-- CENTER PANE: SYNCED TRANSCRIPT (SENTENCE-BY-SENTENCE SUBTLE HIGHLIGHT + INLINE EDITING) -->
+        <div class="pane-card transcript-pane workspace-column" id="workspace-col-transcript" data-column-id="transcript">
+          <div class="pane-header">
+            <div class="pane-title-group">
+              <h3 data-i18n="transcript_pane_title">Synced Transcript</h3>
+              <span class="badge" id="transcript-count-badge">0</span>
+            </div>
+            <div class="pane-header-actions">
+              <button
+                type="button"
+                class="btn-pane-search-toggle"
+                id="btn-toggle-transcript-search"
+                aria-expanded="false"
+                aria-controls="transcript-search-toolbar"
+                aria-label="Search transcript"
+                title="Search transcript"
+                data-i18n-aria-label="toggle_transcript_search_title"
+                data-i18n-title="toggle_transcript_search_title"
               >
-                Follow Sync
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.4" />
+                  <path d="M10.3 10.3L13.8 13.8" />
+                </svg>
               </button>
-
-              <!-- Video-Only: Export Frame as PNG -->
-              <span id="video-frame-export-group" style="display: inline-flex; gap: 0.25rem;">
-                <button
-                  type="button"
-                  class="btn btn-xs btn-outline"
-                  id="btn-export-frame-png"
-                  data-i18n="nav_export_frame_png"
-                >
-                  🖼 Export Frame as PNG
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-xs btn-ghost"
-                  id="btn-export-frame-save-as"
-                  title="Save PNG Frame As..."
-                  data-i18n-title="nav_save_frame_as"
-                >
-                  📂
-                </button>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Lecture Metadata & On-Demand AI Section Summary Controls -->
-        <div class="meta-card">
-          <div class="meta-title-row">
-            <h3 id="workspace-project-title">Lecture Title</h3>
-            <div style="display: inline-flex; gap: 0.3rem;">
-              <button type="button" class="btn btn-xs btn-ghost" id="btn-rename-project" title="Rename">✎</button>
-              <button type="button" class="btn btn-xs btn-ghost" id="btn-delete-active-project" title="Delete">🗑</button>
-            </div>
-          </div>
-
-          <div class="meta-kv-grid">
-            <div class="meta-kv-item">
-              <span class="meta-kv-label" data-i18n="meta_language">Spoken Language</span>
-              <span class="meta-kv-val" id="meta-val-language">it</span>
-            </div>
-            <div class="meta-kv-item">
-              <span class="meta-kv-label" data-i18n="meta_model">STT Model</span>
-              <span class="meta-kv-val" id="meta-val-model">Whisper Large V3 Turbo</span>
-            </div>
-            <div class="meta-kv-item">
-              <span class="meta-kv-label" data-i18n="meta_duration">Duration</span>
-              <span class="meta-kv-val" id="meta-val-duration">00:00</span>
-            </div>
-            <div class="meta-kv-item">
-              <span class="meta-kv-label"><span data-i18n="meta_sentences">Sentences</span> / <span data-i18n="meta_sections">Summary Sections</span></span>
-              <span class="meta-kv-val" id="meta-val-counts">0 / 0</span>
-            </div>
-          </div>
-
-          <!-- View Mode Switcher + On-Demand Clean & Summarize -->
-          <div style="border-top: 1px solid var(--border); padding-top: 0.6rem; display: flex; flex-direction: column; gap: 0.5rem;">
-            <div class="segmented-row">
-              <button type="button" class="btn btn-xs btn-secondary active" data-layout-mode="split" data-i18n="view_split">Split View</button>
-              <button type="button" class="btn btn-xs btn-secondary" data-layout-mode="transcript" data-i18n="view_transcript_only">Transcript Focus</button>
-              <button type="button" class="btn btn-xs btn-secondary" data-layout-mode="summary" data-i18n="view_summary_only">Summary Focus</button>
-            </div>
-
-            <div style="display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap;">
-              <select
-                id="workspace-llm-model"
-                class="select select-sm"
-                style="width: auto; flex: 1; min-width: 150px;"
-                aria-label="Cleanup &amp; Summarization LLM"
-                data-i18n-title="llm_model_label"
-              ></select>
-              <select id="workspace-min-section-sec" class="select select-sm" style="width: auto; flex: 1; min-width: 135px;">
-                <option value="60" data-i18n="min_sec_60">At least 1 min (60s per section)</option>
-                <option value="90" data-i18n="min_sec_90">At least 1.5 min (~90s per section)</option>
-                <option value="120" selected data-i18n="min_sec_120">At least 2 min (120s per section)</option>
-                <option value="180" data-i18n="min_sec_180">At least 3 min (180s per section)</option>
-                <option value="240" data-i18n="min_sec_240">At least 4 min (240s per section)</option>
-                <option value="300" data-i18n="min_sec_300">At least 5 min (300s per section)</option>
-              </select>
-              <button type="button" class="btn btn-xs btn-outline" id="btn-rerun-summarize" data-i18n="rerun_ai_btn">
-                ✨ Clean &amp; Summarize Sections
+              <button type="button" class="btn btn-xs btn-primary" id="btn-export-transcript" data-i18n="export_transcript_btn">
+                ⬇ Export Transcript
               </button>
+              <button
+                type="button"
+                class="btn-col-close"
+                data-close-column="transcript"
+                aria-label="Close transcript column"
+                data-i18n-aria-label="col_close_transcript_title"
+                data-i18n-title="col_close_transcript_title"
+              >✕</button>
             </div>
           </div>
-        </div>
-      </div>
 
-      <!-- CENTER PANE: SYNCED TRANSCRIPT (SENTENCE-BY-SENTENCE SUBTLE HIGHLIGHT + INLINE EDITING) -->
-      <div class="pane-card transcript-pane">
-        <div class="pane-header">
-          <div class="pane-title-group">
-            <h3 data-i18n="transcript_pane_title">Synced Transcript</h3>
-            <span class="badge" id="transcript-count-badge">0</span>
+          <div class="pane-subtoolbar hidden" id="transcript-search-toolbar">
+            <input
+              type="search"
+              id="input-transcript-search"
+              class="input input-sm"
+              placeholder="Search sentences in transcript..."
+              aria-label="Search sentences in transcript..."
+              data-i18n-placeholder="transcript_search_placeholder"
+              data-i18n-aria-label="transcript_search_placeholder"
+            />
           </div>
-          <button type="button" class="btn btn-xs btn-primary" id="btn-export-transcript" data-i18n="export_transcript_btn">
-            ⬇ Export Transcript
-          </button>
-        </div>
 
-        <div class="pane-subtoolbar">
-          <input
-            type="search"
-            id="input-transcript-search"
-            class="input input-sm"
-            placeholder="Search sentences in transcript..."
-            data-i18n-placeholder="transcript_search_placeholder"
-          />
-        </div>
-
-        <div class="pane-scroll-body" id="transcript-scroll-container">
-          <div class="sentence-list" id="transcript-sentences-list"></div>
-        </div>
-      </div>
-
-      <!-- RIGHT PANE: SLOW-SYNCED SECTION SUMMARY (1-2+ MIN SECTIONS + MARKDOWN EDITING) -->
-      <div class="pane-card summary-pane">
-        <div class="pane-header">
-          <div class="pane-title-group">
-            <h3 data-i18n="summary_pane_title">Lecture Section Summary</h3>
-            <span class="badge badge-muted" data-i18n="summary_sync_badge">Slow Section Sync</span>
-            <span class="badge" id="summary-count-badge">0</span>
+          <div class="pane-scroll-body" id="transcript-scroll-container">
+            <div class="sentence-list" id="transcript-sentences-list"></div>
           </div>
-          <button type="button" class="btn btn-xs btn-primary" id="btn-export-summary" data-i18n="export_summary_btn">
-            ⬇ Export Summary
-          </button>
         </div>
 
-        <div class="pane-scroll-body" id="summary-scroll-container">
-          <div class="sections-list" id="summary-sections-list"></div>
+        <!-- RESIZER 2 (Transcript <-> Summary) -->
+        <div
+          class="column-resizer"
+          id="workspace-resizer-2"
+          data-resizer-slot="2"
+          role="separator"
+          aria-orientation="vertical"
+          tabindex="0"
+          aria-label="Resize columns"
+          data-i18n-aria-label="col_resizer_aria"
+          data-i18n-title="col_resizer_aria"
+        >
+          <span class="column-resizer-grip" aria-hidden="true"></span>
+        </div>
+
+        <!-- RIGHT PANE: SLOW-SYNCED SECTION SUMMARY (1-2+ MIN SECTIONS + MARKDOWN EDITING) -->
+        <div class="pane-card summary-pane workspace-column" id="workspace-col-summary" data-column-id="summary">
+          <div class="pane-header">
+            <div class="pane-title-group">
+              <h3 data-i18n="summary_pane_title">Lecture Section Summary</h3>
+              <span class="badge badge-muted" data-i18n="summary_sync_badge">Slow Section Sync</span>
+              <span class="badge" id="summary-count-badge">0</span>
+            </div>
+            <div class="pane-header-actions">
+              <button
+                type="button"
+                class="btn-pane-search-toggle"
+                id="btn-toggle-summary-search"
+                aria-expanded="false"
+                aria-controls="summary-search-toolbar"
+                aria-label="Search summary"
+                title="Search summary"
+                data-i18n-aria-label="toggle_summary_search_title"
+                data-i18n-title="toggle_summary_search_title"
+              >
+                <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="7" cy="7" r="4.4" />
+                  <path d="M10.3 10.3L13.8 13.8" />
+                </svg>
+              </button>
+              <button type="button" class="btn btn-xs btn-primary" id="btn-export-summary" data-i18n="export_summary_btn">
+                ⬇ Export Summary
+              </button>
+              <button
+                type="button"
+                class="btn-col-close"
+                data-close-column="summary"
+                aria-label="Close summary column"
+                data-i18n-aria-label="col_close_summary_title"
+                data-i18n-title="col_close_summary_title"
+              >✕</button>
+            </div>
+          </div>
+
+          <div class="pane-subtoolbar hidden" id="summary-search-toolbar">
+            <input
+              type="search"
+              id="input-summary-search"
+              class="input input-sm"
+              placeholder="Search sections in summary..."
+              aria-label="Search sections in summary..."
+              data-i18n-placeholder="summary_search_placeholder"
+              data-i18n-aria-label="summary_search_placeholder"
+            />
+          </div>
+
+          <div class="pane-scroll-body" id="summary-scroll-container">
+            <div class="sections-list" id="summary-sections-list"></div>
+          </div>
+        </div>
+
+        <!-- COLLAPSED VERTICAL BAR WITH HANDLE: SUMMARY -->
+        <div
+          class="collapsed-column-bar hidden"
+          id="workspace-collapsed-summary"
+          data-collapsed-column="summary"
+          data-expand-dir="left"
+          role="button"
+          tabindex="0"
+          aria-expanded="false"
+          aria-controls="workspace-col-summary"
+          aria-label="Pull or click to expand Summary column"
+          data-i18n-aria-label="col_expand_summary_aria"
+          data-i18n-title="col_expand_summary_aria"
+        >
+          <span class="collapsed-column-handle" aria-hidden="true">
+            <span class="collapsed-column-grip"></span>
+          </span>
+        </div>
+
+        <!-- SHOWN ONLY IF USER MANUALLY CLOSES ALL 3 COLUMNS -->
+        <div class="workspace-all-closed-state hidden" id="workspace-all-closed-state">
+          <p data-i18n="workspace_all_cols_closed">All columns are collapsed. Pull or click a vertical handle bar to expand a column.</p>
         </div>
       </div>
     </section>
@@ -1041,6 +1212,55 @@
         </div>
         <button type="button" class="btn btn-sm btn-ghost" data-close-dialog="export-dialog" data-i18n="close_btn">Close</button>
       </div>
+    </div>
+  </dialog>
+
+  <!-- ========================================================================
+       DIALOG 5: PERMANENT PROJECT DELETION CONFIRMATION (TYPED YES / SÌ)
+       ======================================================================== -->
+  <dialog id="delete-project-dialog" class="modal-dialog" closedby="any" aria-labelledby="delete-project-modal-title">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="delete-project-modal-title" data-i18n="delete_modal_title">Delete Lecture Permanently</h2>
+        <button type="button" class="btn-close" data-close-dialog="delete-project-dialog" aria-label="Close" data-i18n-aria-label="close_btn">✕</button>
+      </div>
+
+      <div class="delete-warning-banner">
+        <strong id="delete-project-target-title" class="delete-target-title"></strong>
+        <p id="delete-project-warning-text" data-i18n="delete_modal_warning">
+          All data for this lecture — including transcript, summaries, edits, and local extracted audio/video — will be permanently lost and cannot be retrieved.
+        </p>
+      </div>
+
+      <form id="form-delete-project-confirm" class="delete-confirm-form">
+        <div class="field-group">
+          <label for="input-delete-project-confirm" class="field-label" data-i18n="delete_modal_type_label">
+            Type "yes" below to confirm permanent deletion:
+          </label>
+          <input
+            type="text"
+            id="input-delete-project-confirm"
+            class="input"
+            autocomplete="off"
+            autocorrect="off"
+            autocapitalize="none"
+            spellcheck="false"
+            aria-describedby="delete-project-warning-text delete-project-inline-error"
+            placeholder="yes"
+            data-i18n-placeholder="delete_modal_input_placeholder"
+          />
+          <div id="delete-project-inline-error" class="auth-inline-error hidden" role="alert"></div>
+        </div>
+
+        <div class="auth-primary-actions">
+          <button type="button" class="btn btn-ghost" id="btn-cancel-delete-project" data-close-dialog="delete-project-dialog" data-i18n="cancel_edit_btn">
+            Cancel
+          </button>
+          <button type="submit" class="btn btn-danger" id="btn-confirm-delete-project" data-i18n="delete_modal_confirm_btn" disabled>
+            🗑 Delete Permanently
+          </button>
+        </div>
+      </form>
     </div>
   </dialog>
 

@@ -771,6 +771,46 @@ fn json_val_as_i64(v: &Value) -> Option<i64> {
         .or_else(|| v.as_str().and_then(|s| s.trim().parse::<i64>().ok()))
 }
 
+fn parse_optional_integer_sec(body_obj: &Value, field: &str) -> Result<Option<i64>, (u16, String)> {
+    let Some(val) = body_obj.get(field) else {
+        return Ok(None);
+    };
+    if val.is_null() {
+        return Ok(None);
+    }
+    if let Some(i) = val.as_i64() {
+        if i < 0 {
+            return Err((400, format!("`{field}` cannot be negative.")));
+        }
+        return Ok(Some(i));
+    }
+    if let Some(f) = val.as_f64() {
+        if !f.is_finite() || f < 0.0 || (f - f.round()).abs() > 1e-9 {
+            return Err((
+                400,
+                format!("`{field}` must be a non-negative integer number of seconds."),
+            ));
+        }
+        return Ok(Some(f.round() as i64));
+    }
+    if let Some(s) = val.as_str() {
+        let parsed = s.trim().parse::<i64>().map_err(|_| {
+            (
+                400,
+                format!("`{field}` must be a non-negative integer number of seconds."),
+            )
+        })?;
+        if parsed < 0 {
+            return Err((400, format!("`{field}` cannot be negative.")));
+        }
+        return Ok(Some(parsed));
+    }
+    Err((
+        400,
+        format!("`{field}` must be a non-negative integer number of seconds."),
+    ))
+}
+
 fn parse_query_params(query: Option<&str>) -> HashMap<String, String> {
     let mut map = HashMap::new();
     if let Some(q) = query {
@@ -1440,6 +1480,23 @@ pub async fn dispatch_api_request(
                 .map_err(|e| (400, e));
             }
 
+            // POST /api/projects/{id}/sentences (create new empty block below)
+            if parts.len() == 2 && parts[1] == "sentences" && method_upper == "POST" {
+                let after_sentence_id = body_obj.get("after_sentence_id").and_then(json_val_as_i64);
+                let start_sec = parse_optional_integer_sec(&body_obj, "start_sec")?;
+                let text = body_obj.get("text").and_then(|v| v.as_str());
+                let (created, all_sentences, min_sec, max_sec) = state
+                    .db
+                    .create_sentence_below(project_id, after_sentence_id, start_sec, text)
+                    .map_err(|e| (400, e))?;
+                return Ok(json!({
+                    "sentence": created,
+                    "sentences": all_sentences,
+                    "min_sec": min_sec,
+                    "max_sec": max_sec,
+                }));
+            }
+
             // PUT /api/projects/{id}/sentences/{sentence_id}
             if parts.len() == 3 && parts[1] == "sentences" && method_upper == "PUT" {
                 let sentence_id = parts[2]
@@ -1449,11 +1506,92 @@ pub async fn dispatch_api_request(
                     .get("text")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| (400, "Missing `text` field".to_string()))?;
-                let updated = state
+                let start_sec = parse_optional_integer_sec(&body_obj, "start_sec")?;
+                let (updated, all_sentences) = state
                     .db
-                    .update_sentence_text(project_id, sentence_id, text)
+                    .update_sentence(project_id, sentence_id, text, start_sec)
+                    .map_err(|e| {
+                        let code = if e.contains("not found") { 404 } else { 400 };
+                        (code, e)
+                    })?;
+                return Ok(json!({
+                    "sentence": updated,
+                    "sentences": all_sentences,
+                }));
+            }
+
+            // DELETE /api/projects/{id}/sentences/{sentence_id}
+            if parts.len() == 3 && parts[1] == "sentences" && method_upper == "DELETE" {
+                let sentence_id = parts[2]
+                    .parse::<i64>()
+                    .map_err(|_| (400, "Invalid sentence ID".to_string()))?;
+                let restore_prev_end_sec = body_obj
+                    .get("restore_prev_end_sec")
+                    .and_then(|v| v.as_f64())
+                    .filter(|v| v.is_finite() && *v >= 0.0);
+                let all_sentences = state
+                    .db
+                    .delete_sentence_with_restore(project_id, sentence_id, restore_prev_end_sec)
                     .map_err(|e| (404, e))?;
-                return Ok(json!({ "sentence": updated }));
+                return Ok(json!({
+                    "deleted": true,
+                    "sentences": all_sentences,
+                }));
+            }
+
+            // POST /api/projects/{id}/sentences/{sentence_id}/merge-below
+            if parts.len() == 4
+                && parts[1] == "sentences"
+                && parts[3] == "merge-below"
+                && method_upper == "POST"
+            {
+                let sentence_id = parts[2]
+                    .parse::<i64>()
+                    .map_err(|_| (400, "Invalid sentence ID".to_string()))?;
+                let top_text = body_obj.get("text").and_then(|v| v.as_str());
+                let below_text = body_obj.get("below_text").and_then(|v| v.as_str());
+                let start_sec = parse_optional_integer_sec(&body_obj, "start_sec")?;
+                let (merged, all_sentences) = state
+                    .db
+                    .merge_sentence_with_below_with_time(
+                        project_id,
+                        sentence_id,
+                        top_text,
+                        below_text,
+                        start_sec,
+                    )
+                    .map_err(|e| {
+                        let code = if e.contains("not found") { 404 } else { 400 };
+                        (code, e)
+                    })?;
+                return Ok(json!({
+                    "sentence": merged,
+                    "sentences": all_sentences,
+                }));
+            }
+
+            // POST /api/projects/{id}/sections (create new empty section block below)
+            if parts.len() == 2 && parts[1] == "sections" && method_upper == "POST" {
+                let after_section_id = body_obj.get("after_section_id").and_then(json_val_as_i64);
+                let start_sec = parse_optional_integer_sec(&body_obj, "start_sec")?;
+                let title = body_obj.get("title").and_then(|v| v.as_str());
+                let markdown_text = body_obj.get("markdown_text").and_then(|v| v.as_str());
+                let (created, all_sections, min_sec, max_sec) = state
+                    .db
+                    .create_section_below(
+                        project_id,
+                        after_section_id,
+                        start_sec,
+                        title,
+                        markdown_text,
+                    )
+                    .map_err(|e| (400, e))?;
+                return Ok(json!({
+                    "section": created,
+                    "sections": all_sections,
+                    "min_sec": min_sec,
+                    "max_sec": max_sec,
+                }));
             }
 
             // PUT /api/projects/{id}/sections/{section_id}
@@ -1466,11 +1604,66 @@ pub async fn dispatch_api_request(
                     .get("markdown_text")
                     .and_then(|v| v.as_str())
                     .ok_or_else(|| (400, "Missing `markdown_text` field".to_string()))?;
-                let updated = state
+                let start_sec = parse_optional_integer_sec(&body_obj, "start_sec")?;
+                let (updated, all_sections) = state
                     .db
-                    .update_section(project_id, section_id, title, markdown_text)
+                    .update_section_with_time(project_id, section_id, title, markdown_text, start_sec)
+                    .map_err(|e| {
+                        let code = if e.contains("not found") { 404 } else { 400 };
+                        (code, e)
+                    })?;
+                return Ok(json!({
+                    "section": updated,
+                    "sections": all_sections,
+                }));
+            }
+
+            // DELETE /api/projects/{id}/sections/{section_id}
+            if parts.len() == 3 && parts[1] == "sections" && method_upper == "DELETE" {
+                let section_id = parts[2]
+                    .parse::<i64>()
+                    .map_err(|_| (400, "Invalid section ID".to_string()))?;
+                let all_sections = state
+                    .db
+                    .delete_section(project_id, section_id)
                     .map_err(|e| (404, e))?;
-                return Ok(json!({ "section": updated }));
+                return Ok(json!({
+                    "deleted": true,
+                    "sections": all_sections,
+                }));
+            }
+
+            // POST /api/projects/{id}/sections/{section_id}/merge-below
+            if parts.len() == 4
+                && parts[1] == "sections"
+                && parts[3] == "merge-below"
+                && method_upper == "POST"
+            {
+                let section_id = parts[2]
+                    .parse::<i64>()
+                    .map_err(|_| (400, "Invalid section ID".to_string()))?;
+                let top_title = body_obj.get("title").and_then(|v| v.as_str());
+                let top_md = body_obj.get("markdown_text").and_then(|v| v.as_str());
+                let below_md = body_obj.get("below_markdown_text").and_then(|v| v.as_str());
+                let start_sec = parse_optional_integer_sec(&body_obj, "start_sec")?;
+                let (merged, all_sections) = state
+                    .db
+                    .merge_section_with_below_with_time(
+                        project_id,
+                        section_id,
+                        top_title,
+                        top_md,
+                        below_md,
+                        start_sec,
+                    )
+                    .map_err(|e| {
+                        let code = if e.contains("not found") { 404 } else { 400 };
+                        (code, e)
+                    })?;
+                return Ok(json!({
+                    "section": merged,
+                    "sections": all_sections,
+                }));
             }
 
             // GET /api/projects/{id}/export/transcript?format=md|txt|srt
@@ -3922,6 +4115,140 @@ fn main() {
             .unwrap();
         assert_eq!(recheck["requirements"]["ffmpeg_ok"], false);
         assert_eq!(recheck["requirements"]["ffprobe_ok"], false);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_api_block_create_integer_slider_bounds_and_merge_below() {
+        let dir = create_temp_dir("api_block_create_merge");
+        let state = AppState::new(Some(dir.clone())).expect("init app state");
+
+        let proj = state
+            .db
+            .create_project(NewProjectParams {
+                title: "Meccanica Quantistica".into(),
+                source_type: "audio".into(),
+                source_input: "/tmp/qm.wav".into(),
+                media_kind: "audio".into(),
+                spoken_language: "it".into(),
+                stt_provider: "openrouter".into(),
+                stt_model: "openai/whisper-large-v3-turbo".into(),
+                llm_model: "google/gemini-2.5-flash".into(),
+                clean_transcript: false,
+                summarize_sections: false,
+                min_section_seconds: 120,
+            })
+            .unwrap();
+        state
+            .db
+            .update_project_media_info(proj.id, None, "audio", "/tmp/qm.wav", "/tmp/qm.wav", 180.0)
+            .unwrap();
+        state
+            .db
+            .replace_sentences(
+                proj.id,
+                &[
+                    (45.0, 52.0, "Equazione di Schrodinger.".into(), "Equazione di Schrodinger.".into()),
+                    (61.0, 70.0, "Operatore Hamiltoniano.".into(), "Operatore Hamiltoniano.".into()),
+                ],
+            )
+            .unwrap();
+        let initial = state.db.list_sentences(proj.id).unwrap();
+        let s0_id = initial[0].id;
+
+        // Non-integer seconds must be rejected with HTTP 400
+        let non_int_err = dispatch_api_request(
+            &state,
+            "POST",
+            &format!("/api/projects/{}/sentences", proj.id),
+            Some(json!({ "after_sentence_id": s0_id, "start_sec": 48.5 })),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(non_int_err.0, 400);
+
+        // Out-of-bounds integer seconds (45 and 61) must be rejected with HTTP 400
+        for invalid_sec in [45, 61] {
+            let err = dispatch_api_request(
+                &state,
+                "POST",
+                &format!("/api/projects/{}/sentences", proj.id),
+                Some(json!({ "after_sentence_id": s0_id, "start_sec": invalid_sec })),
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err.0, 400);
+        }
+
+        // Valid creation between 45s and 1:01 (61s) -> bounds [46, 60]
+        let created_res = dispatch_api_request(
+            &state,
+            "POST",
+            &format!("/api/projects/{}/sentences", proj.id),
+            Some(json!({ "after_sentence_id": s0_id, "start_sec": 46 })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created_res["min_sec"], 46);
+        assert_eq!(created_res["max_sec"], 60);
+        assert_eq!(created_res["sentence"]["text"], "");
+        assert_eq!(created_res["sentence"]["start_sec"], 46.0);
+        let new_id = created_res["sentence"]["id"].as_i64().unwrap();
+
+        // Update time slider to 60s (1:00) and set text via PUT
+        let updated_res = dispatch_api_request(
+            &state,
+            "PUT",
+            &format!("/api/projects/{}/sentences/{}", proj.id, new_id),
+            Some(json!({ "text": "Funzione d'onda normalizzata.", "start_sec": 60 })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(updated_res["sentence"]["start_sec"], 60.0);
+        assert_eq!(updated_res["sentence"]["text"], "Funzione d'onda normalizzata.");
+
+        // Reject fractional update on PUT
+        let frac_put_err = dispatch_api_request(
+            &state,
+            "PUT",
+            &format!("/api/projects/{}/sentences/{}", proj.id, new_id),
+            Some(json!({ "text": "Test", "start_sec": 55.25 })),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(frac_put_err.0, 400);
+
+        // Merge s0 with the newly created block below
+        let merged_res = dispatch_api_request(
+            &state,
+            "POST",
+            &format!("/api/projects/{}/sentences/{}/merge-below", proj.id, s0_id),
+            Some(json!({})),
+        )
+        .await
+        .unwrap();
+        assert_eq!(merged_res["sentences"].as_array().unwrap().len(), 2);
+        assert_eq!(
+            merged_res["sentence"]["text"],
+            "Equazione di Schrodinger. Funzione d'onda normalizzata."
+        );
+
+        // Merge with below WITH atomic slider `start_sec` update (e.g. moving s0 from 45s -> 30s while merging)
+        let merged_with_time = dispatch_api_request(
+            &state,
+            "POST",
+            &format!("/api/projects/{}/sentences/{}/merge-below", proj.id, s0_id),
+            Some(json!({ "text": " Blocco completo unito.", "start_sec": 30 })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(merged_with_time["sentences"].as_array().unwrap().len(), 1);
+        assert_eq!(merged_with_time["sentence"]["start_sec"], 30.0);
+        assert_eq!(
+            merged_with_time["sentence"]["text"],
+            "Blocco completo unito. Operatore Hamiltoniano."
+        );
 
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -654,8 +654,10 @@ impl Database {
         }
     }
 
-    pub fn list_sentences(&self, project_id: i64) -> Result<Vec<TranscriptSentence>, String> {
-        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+    fn list_sentences_with_conn(
+        guard: &SqliteConn,
+        project_id: i64,
+    ) -> Result<Vec<TranscriptSentence>, String> {
         let rows = guard.query_rows(
             r#"
             SELECT id, project_id, seq_index, start_sec, end_sec, raw_text, text, is_edited
@@ -688,37 +690,515 @@ impl Database {
             .collect())
     }
 
+    fn get_project_duration_with_conn(guard: &SqliteConn, project_id: i64) -> Result<f64, String> {
+        let rows = guard.query_rows(
+            "SELECT duration_sec FROM projects WHERE id = ?1",
+            &[project_id.into()],
+        )?;
+        let Some(row) = rows.first() else {
+            return Err(format!("Project {project_id} not found"));
+        };
+        Ok(row
+            .get("duration_sec")
+            .and_then(|v| v.as_f64().or_else(|| v.as_i64().map(|i| i as f64)))
+            .unwrap_or(0.0)
+            .max(0.0))
+    }
+
+    fn reindex_sentences_with_conn(guard: &SqliteConn, project_id: i64) -> Result<(), String> {
+        let rows = guard.query_rows(
+            "SELECT id FROM transcript_sentences WHERE project_id = ?1 ORDER BY seq_index ASC, id ASC",
+            &[project_id.into()],
+        )?;
+        for (idx, row) in rows.iter().enumerate() {
+            if let Some(id) = row.get("id").and_then(|v| v.as_i64()) {
+                guard.execute(
+                    "UPDATE transcript_sentences SET seq_index = ?1 WHERE id = ?2",
+                    &[(idx as i64).into(), id.into()],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    fn join_merged_block_texts(top: &str, below: &str, sep: &str) -> String {
+        let a = top.trim();
+        let b = below.trim();
+        if a.is_empty() {
+            b.to_string()
+        } else if b.is_empty() {
+            a.to_string()
+        } else {
+            format!("{a}{sep}{b}")
+        }
+    }
+
+    pub fn list_sentences(&self, project_id: i64) -> Result<Vec<TranscriptSentence>, String> {
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        Self::list_sentences_with_conn(&guard, project_id)
+    }
+
     pub fn update_sentence_text(
         &self,
         project_id: i64,
         sentence_id: i64,
         new_text: &str,
     ) -> Result<TranscriptSentence, String> {
+        let (updated, _) = self.update_sentence(project_id, sentence_id, new_text, None)?;
+        Ok(updated)
+    }
+
+    pub fn update_sentence(
+        &self,
+        project_id: i64,
+        sentence_id: i64,
+        new_text: &str,
+        new_start_sec: Option<i64>,
+    ) -> Result<(TranscriptSentence, Vec<TranscriptSentence>), String> {
         let now = Utc::now().to_rfc3339();
-        {
-            let guard = self.conn.lock().map_err(|e| e.to_string())?;
-            let changed = guard.execute(
-                r#"
-                UPDATE transcript_sentences
-                SET text = ?1, is_edited = 1
-                WHERE id = ?2 AND project_id = ?3
-                "#,
-                &[new_text.into(), sentence_id.into(), project_id.into()],
-            )?;
-            if changed == 0 {
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<(TranscriptSentence, Vec<TranscriptSentence>), String> {
+            let duration_sec = Self::get_project_duration_with_conn(&guard, project_id)?;
+            let sentences = Self::list_sentences_with_conn(&guard, project_id)?;
+            let Some(idx) = sentences.iter().position(|s| s.id == sentence_id) else {
                 return Err(format!(
                     "Sentence {sentence_id} not found in project {project_id}"
                 ));
+            };
+
+            if let Some(req_sec) = new_start_sec {
+                let min_sec = if idx > 0 {
+                    (sentences[idx - 1].start_sec.floor() as i64).max(0) + 1
+                } else {
+                    0
+                };
+                let max_sec = if let Some(next) = sentences.get(idx + 1) {
+                    (next.start_sec.floor() as i64).max(0) - 1
+                } else if duration_sec > 0.0 {
+                    (duration_sec.floor() as i64).max(sentences[idx].start_sec.floor() as i64)
+                } else {
+                    (sentences[idx].end_sec.floor() as i64).max(min_sec)
+                };
+                if max_sec < min_sec || req_sec < min_sec || req_sec > max_sec {
+                    return Err(format!(
+                        "Block time {req_sec}s must be an integer between {min_sec}s and {max_sec}s."
+                    ));
+                }
+                let new_start = req_sec as f64;
+                let upper_end = if let Some(next) = sentences.get(idx + 1) {
+                    ((max_sec + 1) as f64).min(next.start_sec).max(new_start)
+                } else if duration_sec > 0.0 {
+                    duration_sec.max(new_start)
+                } else {
+                    new_start + 1.0
+                };
+                let mut new_end = sentences[idx].end_sec.clamp(new_start, upper_end);
+                if new_end <= new_start && upper_end > new_start {
+                    new_end = upper_end;
+                }
+
+                if idx > 0
+                    && (sentences[idx - 1].end_sec > new_start
+                        || (sentences[idx - 1].end_sec - sentences[idx].start_sec).abs() < 1e-6)
+                {
+                    let clamped_prev_end = new_start.max(sentences[idx - 1].start_sec);
+                    guard.execute(
+                        "UPDATE transcript_sentences SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                        &[
+                            clamped_prev_end.into(),
+                            sentences[idx - 1].id.into(),
+                            project_id.into(),
+                        ],
+                    )?;
+                }
+
+                guard.execute(
+                    r#"
+                    UPDATE transcript_sentences
+                    SET text = ?1, start_sec = ?2, end_sec = ?3, is_edited = 1
+                    WHERE id = ?4 AND project_id = ?5
+                    "#,
+                    &[
+                        new_text.into(),
+                        new_start.into(),
+                        new_end.into(),
+                        sentence_id.into(),
+                        project_id.into(),
+                    ],
+                )?;
+            } else {
+                guard.execute(
+                    r#"
+                    UPDATE transcript_sentences
+                    SET text = ?1, is_edited = 1
+                    WHERE id = ?2 AND project_id = ?3
+                    "#,
+                    &[new_text.into(), sentence_id.into(), project_id.into()],
+                )?;
             }
+
             let _ = guard.execute(
                 "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
                 &[now.into(), project_id.into()],
             );
+            let all = Self::list_sentences_with_conn(&guard, project_id)?;
+            let updated = all
+                .iter()
+                .find(|s| s.id == sentence_id)
+                .cloned()
+                .ok_or_else(|| "Updated sentence could not be loaded".to_string())?;
+            Ok((updated, all))
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
         }
-        let all = self.list_sentences(project_id)?;
-        all.into_iter()
-            .find(|s| s.id == sentence_id)
-            .ok_or_else(|| "Updated sentence could not be loaded".to_string())
+    }
+
+    pub fn create_sentence_below(
+        &self,
+        project_id: i64,
+        after_sentence_id: Option<i64>,
+        requested_start_sec: Option<i64>,
+        initial_text: Option<&str>,
+    ) -> Result<(TranscriptSentence, Vec<TranscriptSentence>, i64, i64), String> {
+        let now = Utc::now().to_rfc3339();
+        let text_val = initial_text.unwrap_or("");
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<(TranscriptSentence, Vec<TranscriptSentence>, i64, i64), String> {
+            let duration_sec = Self::get_project_duration_with_conn(&guard, project_id)?;
+            let sentences = Self::list_sentences_with_conn(&guard, project_id)?;
+
+            let (insert_pos, min_sec, max_sec, default_sec, prev_to_clamp) =
+                if let Some(after_id) = after_sentence_id {
+                    let Some(idx) = sentences.iter().position(|s| s.id == after_id) else {
+                        return Err(format!(
+                            "Sentence {after_id} not found in project {project_id}"
+                        ));
+                    };
+                    let cur = &sentences[idx];
+                    let cur_int = (cur.start_sec.floor() as i64).max(0);
+                    let min_s = cur_int + 1;
+                    let max_s = if let Some(next) = sentences.get(idx + 1) {
+                        (next.start_sec.floor() as i64).max(0) - 1
+                    } else if duration_sec > 0.0 {
+                        (duration_sec.floor() as i64).max(0)
+                    } else {
+                        (cur.end_sec.floor() as i64).max(0)
+                    };
+                    if max_s < min_s {
+                        return Err(
+                            "Cannot create a new block here: no integer second available before the end or block below."
+                                .to_string(),
+                        );
+                    }
+                    let def_s = (cur.end_sec.round() as i64).clamp(min_s, max_s);
+                    (idx + 1, min_s, max_s, def_s, Some((cur.id, cur.start_sec, cur.end_sec)))
+                } else {
+                    let min_s = 0;
+                    let max_s = if let Some(first) = sentences.first() {
+                        (first.start_sec.floor() as i64).max(0) - 1
+                    } else {
+                        (duration_sec.floor() as i64).max(0)
+                    };
+                    if max_s < min_s {
+                        return Err(
+                            "Cannot create a new block before a block starting at 0s."
+                                .to_string(),
+                        );
+                    }
+                    (0, min_s, max_s, min_s, None)
+                };
+
+            let chosen_sec = match requested_start_sec {
+                Some(req) => {
+                    if req < min_sec || req > max_sec {
+                        return Err(format!(
+                            "Created block time {req}s must be an integer between {min_sec}s and {max_sec}s."
+                        ));
+                    }
+                    req
+                }
+                None => default_sec,
+            };
+
+            let new_start = chosen_sec as f64;
+            let upper_end = if let Some(next) = sentences.get(insert_pos) {
+                ((max_sec + 1) as f64).min(next.start_sec).max(new_start)
+            } else if duration_sec > 0.0 {
+                duration_sec.max(new_start)
+            } else {
+                new_start + 1.0
+            };
+
+            let mut new_end = upper_end;
+            if let Some((prev_id, prev_start, prev_end)) = prev_to_clamp {
+                if prev_end > new_start {
+                    new_end = prev_end.min(upper_end).max(new_start);
+                    let clamped = new_start.max(prev_start);
+                    guard.execute(
+                        "UPDATE transcript_sentences SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                        &[clamped.into(), prev_id.into(), project_id.into()],
+                    )?;
+                }
+            }
+
+            // Shift trailing seq_index values up by 1 before inserting at insert_pos
+            for s in sentences.iter().skip(insert_pos).rev() {
+                guard.execute(
+                    "UPDATE transcript_sentences SET seq_index = ?1 WHERE id = ?2",
+                    &[((s.seq_index).max(insert_pos as i64) + 1).into(), s.id.into()],
+                )?;
+            }
+
+            let created_id = guard.insert(
+                r#"
+                INSERT INTO transcript_sentences (
+                    project_id, seq_index, start_sec, end_sec, raw_text, text, is_edited
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
+                "#,
+                &[
+                    project_id.into(),
+                    (insert_pos as i64).into(),
+                    new_start.into(),
+                    new_end.into(),
+                    text_val.into(),
+                    text_val.into(),
+                ],
+            )?;
+
+            Self::reindex_sentences_with_conn(&guard, project_id)?;
+            let _ = guard.execute(
+                "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+                &[now.into(), project_id.into()],
+            );
+
+            let all = Self::list_sentences_with_conn(&guard, project_id)?;
+            let created = all
+                .iter()
+                .find(|s| s.id == created_id)
+                .cloned()
+                .ok_or_else(|| "Newly created sentence could not be loaded".to_string())?;
+            Ok((created, all, min_sec, max_sec))
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    }
+
+    pub fn merge_sentence_with_below(
+        &self,
+        project_id: i64,
+        sentence_id: i64,
+        top_text_override: Option<&str>,
+        below_text_override: Option<&str>,
+    ) -> Result<(TranscriptSentence, Vec<TranscriptSentence>), String> {
+        self.merge_sentence_with_below_with_time(
+            project_id,
+            sentence_id,
+            top_text_override,
+            below_text_override,
+            None,
+        )
+    }
+
+    pub fn merge_sentence_with_below_with_time(
+        &self,
+        project_id: i64,
+        sentence_id: i64,
+        top_text_override: Option<&str>,
+        below_text_override: Option<&str>,
+        top_start_sec: Option<i64>,
+    ) -> Result<(TranscriptSentence, Vec<TranscriptSentence>), String> {
+        let now = Utc::now().to_rfc3339();
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<(TranscriptSentence, Vec<TranscriptSentence>), String> {
+            let duration_sec = Self::get_project_duration_with_conn(&guard, project_id)?;
+            let sentences = Self::list_sentences_with_conn(&guard, project_id)?;
+            let Some(idx) = sentences.iter().position(|s| s.id == sentence_id) else {
+                return Err(format!(
+                    "Sentence {sentence_id} not found in project {project_id}"
+                ));
+            };
+            let Some(below) = sentences.get(idx + 1) else {
+                return Err("No block below to merge with.".to_string());
+            };
+            let top = &sentences[idx];
+            let mut merged_start = top.start_sec;
+            if let Some(req_sec) = top_start_sec {
+                let min_sec = if idx > 0 {
+                    (sentences[idx - 1].start_sec.floor() as i64).max(0) + 1
+                } else {
+                    0
+                };
+                let max_sec = if let Some(after_below) = sentences.get(idx + 2) {
+                    (after_below.start_sec.floor() as i64).max(0) - 1
+                } else if duration_sec > 0.0 {
+                    (duration_sec.floor() as i64).max(top.start_sec.floor() as i64)
+                } else {
+                    (below.end_sec.floor() as i64).max(min_sec)
+                };
+                if max_sec < min_sec || req_sec < min_sec || req_sec > max_sec {
+                    return Err(format!(
+                        "Block time {req_sec}s must be an integer between {min_sec}s and {max_sec}s."
+                    ));
+                }
+                merged_start = req_sec as f64;
+                if idx > 0
+                    && (sentences[idx - 1].end_sec > merged_start
+                        || (sentences[idx - 1].end_sec - top.start_sec).abs() < 1e-6)
+                {
+                    let clamped_prev = merged_start.max(sentences[idx - 1].start_sec);
+                    guard.execute(
+                        "UPDATE transcript_sentences SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                        &[clamped_prev.into(), sentences[idx - 1].id.into(), project_id.into()],
+                    )?;
+                }
+            }
+
+            let top_txt = top_text_override.unwrap_or(&top.text);
+            let below_txt = below_text_override.unwrap_or(&below.text);
+            let merged_text = Self::join_merged_block_texts(top_txt, below_txt, " ");
+            let merged_raw = Self::join_merged_block_texts(&top.raw_text, &below.raw_text, " ");
+            let merged_end = top.end_sec.max(below.end_sec).max(merged_start);
+
+            guard.execute(
+                r#"
+                UPDATE transcript_sentences
+                SET text = ?1, raw_text = ?2, start_sec = ?3, end_sec = ?4, is_edited = 1
+                WHERE id = ?5 AND project_id = ?6
+                "#,
+                &[
+                    merged_text.as_str().into(),
+                    merged_raw.as_str().into(),
+                    merged_start.into(),
+                    merged_end.into(),
+                    top.id.into(),
+                    project_id.into(),
+                ],
+            )?;
+            guard.execute(
+                "DELETE FROM transcript_sentences WHERE id = ?1 AND project_id = ?2",
+                &[below.id.into(), project_id.into()],
+            )?;
+            Self::reindex_sentences_with_conn(&guard, project_id)?;
+            let _ = guard.execute(
+                "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+                &[now.into(), project_id.into()],
+            );
+
+            let all = Self::list_sentences_with_conn(&guard, project_id)?;
+            let merged = all
+                .iter()
+                .find(|s| s.id == top.id)
+                .cloned()
+                .ok_or_else(|| "Merged sentence could not be loaded".to_string())?;
+            Ok((merged, all))
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    }
+
+    pub fn delete_sentence(
+        &self,
+        project_id: i64,
+        sentence_id: i64,
+    ) -> Result<Vec<TranscriptSentence>, String> {
+        self.delete_sentence_with_restore(project_id, sentence_id, None)
+    }
+
+    pub fn delete_sentence_with_restore(
+        &self,
+        project_id: i64,
+        sentence_id: i64,
+        restore_prev_end_sec: Option<f64>,
+    ) -> Result<Vec<TranscriptSentence>, String> {
+        let now = Utc::now().to_rfc3339();
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<Vec<TranscriptSentence>, String> {
+            let sentences = Self::list_sentences_with_conn(&guard, project_id)?;
+            let Some(idx) = sentences.iter().position(|s| s.id == sentence_id) else {
+                return Err(format!(
+                    "Sentence {sentence_id} not found in project {project_id}"
+                ));
+            };
+            let target = &sentences[idx];
+            if idx > 0 {
+                let prev = &sentences[idx - 1];
+                let next_cap = sentences.get(idx + 1).map(|n| n.start_sec);
+                let restored_opt = if let Some(explicit_prev_end) =
+                    restore_prev_end_sec.filter(|v| v.is_finite() && *v >= prev.start_sec)
+                {
+                    Some(match next_cap {
+                        Some(cap) => explicit_prev_end.min(cap).max(prev.start_sec),
+                        None => explicit_prev_end.max(prev.start_sec),
+                    })
+                } else if (prev.end_sec - target.start_sec).abs() < 1e-6 {
+                    let candidate = prev.end_sec.max(target.end_sec);
+                    Some(match next_cap {
+                        Some(cap) => candidate.min(cap).max(prev.start_sec),
+                        None => candidate.max(prev.start_sec),
+                    })
+                } else {
+                    None
+                };
+                if let Some(restored_end) = restored_opt {
+                    guard.execute(
+                        "UPDATE transcript_sentences SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                        &[restored_end.into(), prev.id.into(), project_id.into()],
+                    )?;
+                }
+            }
+            guard.execute(
+                "DELETE FROM transcript_sentences WHERE id = ?1 AND project_id = ?2",
+                &[sentence_id.into(), project_id.into()],
+            )?;
+            Self::reindex_sentences_with_conn(&guard, project_id)?;
+            let _ = guard.execute(
+                "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+                &[now.into(), project_id.into()],
+            );
+            Self::list_sentences_with_conn(&guard, project_id)
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
     }
 
     pub fn apply_cleaned_sentences_preserving_edits(
@@ -800,8 +1280,10 @@ impl Database {
         }
     }
 
-    pub fn list_sections(&self, project_id: i64) -> Result<Vec<SummarySection>, String> {
-        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+    fn list_sections_with_conn(
+        guard: &SqliteConn,
+        project_id: i64,
+    ) -> Result<Vec<SummarySection>, String> {
         let rows = guard.query_rows(
             r#"
             SELECT id, project_id, seq_index, start_sec, end_sec, title, markdown_text, is_edited
@@ -834,6 +1316,27 @@ impl Database {
             .collect())
     }
 
+    fn reindex_sections_with_conn(guard: &SqliteConn, project_id: i64) -> Result<(), String> {
+        let rows = guard.query_rows(
+            "SELECT id FROM summary_sections WHERE project_id = ?1 ORDER BY seq_index ASC, id ASC",
+            &[project_id.into()],
+        )?;
+        for (idx, row) in rows.iter().enumerate() {
+            if let Some(id) = row.get("id").and_then(|v| v.as_i64()) {
+                guard.execute(
+                    "UPDATE summary_sections SET seq_index = ?1 WHERE id = ?2",
+                    &[(idx as i64).into(), id.into()],
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn list_sections(&self, project_id: i64) -> Result<Vec<SummarySection>, String> {
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        Self::list_sections_with_conn(&guard, project_id)
+    }
+
     pub fn update_section(
         &self,
         project_id: i64,
@@ -841,41 +1344,429 @@ impl Database {
         new_title: Option<&str>,
         new_markdown: &str,
     ) -> Result<SummarySection, String> {
-        let current_sections = self.list_sections(project_id)?;
-        let cur = current_sections
-            .iter()
-            .find(|s| s.id == section_id)
-            .ok_or_else(|| format!("Section {section_id} not found in project {project_id}"))?;
-        let title_final = new_title
-            .map(|t| t.trim())
-            .filter(|t| !t.is_empty())
-            .unwrap_or(&cur.title);
+        let (updated, _) =
+            self.update_section_with_time(project_id, section_id, new_title, new_markdown, None)?;
+        Ok(updated)
+    }
+
+    pub fn update_section_with_time(
+        &self,
+        project_id: i64,
+        section_id: i64,
+        new_title: Option<&str>,
+        new_markdown: &str,
+        new_start_sec: Option<i64>,
+    ) -> Result<(SummarySection, Vec<SummarySection>), String> {
         let now = Utc::now().to_rfc3339();
-        {
-            let guard = self.conn.lock().map_err(|e| e.to_string())?;
-            guard.execute(
-                r#"
-                UPDATE summary_sections
-                SET title = ?1, markdown_text = ?2, is_edited = 1
-                WHERE id = ?3 AND project_id = ?4
-                "#,
-                &[
-                    title_final.into(),
-                    new_markdown.into(),
-                    section_id.into(),
-                    project_id.into(),
-                ],
-            )?;
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<(SummarySection, Vec<SummarySection>), String> {
+            let duration_sec = Self::get_project_duration_with_conn(&guard, project_id)?;
+            let sections = Self::list_sections_with_conn(&guard, project_id)?;
+            let Some(idx) = sections.iter().position(|s| s.id == section_id) else {
+                return Err(format!(
+                    "Section {section_id} not found in project {project_id}"
+                ));
+            };
+            let cur = &sections[idx];
+            let title_final = new_title
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+                .unwrap_or(&cur.title);
+
+            if let Some(req_sec) = new_start_sec {
+                let min_sec = if idx > 0 {
+                    (sections[idx - 1].start_sec.floor() as i64).max(0) + 1
+                } else {
+                    0
+                };
+                let max_sec = if let Some(next) = sections.get(idx + 1) {
+                    (next.start_sec.floor() as i64).max(0) - 1
+                } else {
+                    let span_end = (cur.end_sec.max(duration_sec).floor() as i64).max(0);
+                    (span_end - 1).max(min_sec)
+                };
+                if max_sec < min_sec || req_sec < min_sec || req_sec > max_sec {
+                    return Err(format!(
+                        "Section time {req_sec}s must be an integer between {min_sec}s and {max_sec}s."
+                    ));
+                }
+                let new_start = req_sec as f64;
+                let new_end = cur.end_sec.max(new_start + 1.0);
+                if idx > 0 {
+                    let prev_end = new_start.max(sections[idx - 1].start_sec);
+                    guard.execute(
+                        "UPDATE summary_sections SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                        &[prev_end.into(), sections[idx - 1].id.into(), project_id.into()],
+                    )?;
+                }
+                guard.execute(
+                    r#"
+                    UPDATE summary_sections
+                    SET title = ?1, markdown_text = ?2, start_sec = ?3, end_sec = ?4, is_edited = 1
+                    WHERE id = ?5 AND project_id = ?6
+                    "#,
+                    &[
+                        title_final.into(),
+                        new_markdown.into(),
+                        new_start.into(),
+                        new_end.into(),
+                        section_id.into(),
+                        project_id.into(),
+                    ],
+                )?;
+            } else {
+                guard.execute(
+                    r#"
+                    UPDATE summary_sections
+                    SET title = ?1, markdown_text = ?2, is_edited = 1
+                    WHERE id = ?3 AND project_id = ?4
+                    "#,
+                    &[
+                        title_final.into(),
+                        new_markdown.into(),
+                        section_id.into(),
+                        project_id.into(),
+                    ],
+                )?;
+            }
+
             let _ = guard.execute(
                 "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
                 &[now.into(), project_id.into()],
             );
+            let all = Self::list_sections_with_conn(&guard, project_id)?;
+            let updated = all
+                .iter()
+                .find(|s| s.id == section_id)
+                .cloned()
+                .ok_or_else(|| "Updated section could not be loaded".to_string())?;
+            Ok((updated, all))
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
         }
-        let updated = self.list_sections(project_id)?;
-        updated
-            .into_iter()
-            .find(|s| s.id == section_id)
-            .ok_or_else(|| "Updated section could not be loaded".to_string())
+    }
+
+    pub fn create_section_below(
+        &self,
+        project_id: i64,
+        after_section_id: Option<i64>,
+        requested_start_sec: Option<i64>,
+        initial_title: Option<&str>,
+        initial_markdown: Option<&str>,
+    ) -> Result<(SummarySection, Vec<SummarySection>, i64, i64), String> {
+        let now = Utc::now().to_rfc3339();
+        let title_val = initial_title
+            .map(|t| t.trim())
+            .filter(|t| !t.is_empty())
+            .unwrap_or("New Section");
+        let md_val = initial_markdown.unwrap_or("");
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<(SummarySection, Vec<SummarySection>, i64, i64), String> {
+            let duration_sec = Self::get_project_duration_with_conn(&guard, project_id)?;
+            let sections = Self::list_sections_with_conn(&guard, project_id)?;
+
+            let (insert_pos, min_sec, max_sec, default_sec, prev_id_opt, inherited_end) =
+                if let Some(after_id) = after_section_id {
+                    let Some(idx) = sections.iter().position(|s| s.id == after_id) else {
+                        return Err(format!(
+                            "Section {after_id} not found in project {project_id}"
+                        ));
+                    };
+                    let cur = &sections[idx];
+                    let cur_int = (cur.start_sec.floor() as i64).max(0);
+                    let min_s = cur_int + 1;
+                    let (max_s, end_bound) = if let Some(next) = sections.get(idx + 1) {
+                        let next_int = (next.start_sec.floor() as i64).max(0);
+                        (next_int - 1, next.start_sec)
+                    } else {
+                        let tail_end = if duration_sec > 0.0 {
+                            cur.end_sec.max(duration_sec)
+                        } else {
+                            cur.end_sec
+                        };
+                        let tail_int = (tail_end.floor() as i64).max(0);
+                        let m = tail_int - 1;
+                        (m, tail_end)
+                    };
+                    if max_s < min_s {
+                        return Err(
+                            "Cannot create a new section block here: no integer second available before the end or section below."
+                                .to_string(),
+                        );
+                    }
+                    let def_s = (min_s + max_s) / 2;
+                    (idx + 1, min_s, max_s, def_s, Some((cur.id, cur.start_sec)), end_bound)
+                } else {
+                    let min_s = 0;
+                    let (max_s, end_bound) = if let Some(first) = sections.first() {
+                        (((first.start_sec.floor() as i64).max(0)) - 1, first.start_sec)
+                    } else {
+                        let d = (duration_sec.floor() as i64).max(0);
+                        (d, duration_sec.max(1.0))
+                    };
+                    if max_s < min_s {
+                        return Err(
+                            "Cannot create a new section before a section starting at 0s."
+                                .to_string(),
+                        );
+                    }
+                    (0, min_s, max_s, min_s, None, end_bound)
+                };
+
+            let chosen_sec = match requested_start_sec {
+                Some(req) => {
+                    if req < min_sec || req > max_sec {
+                        return Err(format!(
+                            "Created section time {req}s must be an integer between {min_sec}s and {max_sec}s."
+                        ));
+                    }
+                    req
+                }
+                None => default_sec,
+            };
+
+            let new_start = chosen_sec as f64;
+            let new_end = inherited_end.max(new_start + 1.0);
+
+            if let Some((prev_id, prev_start)) = prev_id_opt {
+                let clamped_prev_end = new_start.max(prev_start);
+                guard.execute(
+                    "UPDATE summary_sections SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                    &[clamped_prev_end.into(), prev_id.into(), project_id.into()],
+                )?;
+            }
+
+            for s in sections.iter().skip(insert_pos).rev() {
+                guard.execute(
+                    "UPDATE summary_sections SET seq_index = ?1 WHERE id = ?2",
+                    &[((s.seq_index).max(insert_pos as i64) + 1).into(), s.id.into()],
+                )?;
+            }
+
+            let created_id = guard.insert(
+                r#"
+                INSERT INTO summary_sections (
+                    project_id, seq_index, start_sec, end_sec, title, markdown_text, is_edited
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1)
+                "#,
+                &[
+                    project_id.into(),
+                    (insert_pos as i64).into(),
+                    new_start.into(),
+                    new_end.into(),
+                    title_val.into(),
+                    md_val.into(),
+                ],
+            )?;
+
+            Self::reindex_sections_with_conn(&guard, project_id)?;
+            let _ = guard.execute(
+                "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+                &[now.into(), project_id.into()],
+            );
+
+            let all = Self::list_sections_with_conn(&guard, project_id)?;
+            let created = all
+                .iter()
+                .find(|s| s.id == created_id)
+                .cloned()
+                .ok_or_else(|| "Newly created section could not be loaded".to_string())?;
+            Ok((created, all, min_sec, max_sec))
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    }
+
+    pub fn merge_section_with_below(
+        &self,
+        project_id: i64,
+        section_id: i64,
+        top_title_override: Option<&str>,
+        top_md_override: Option<&str>,
+        below_md_override: Option<&str>,
+    ) -> Result<(SummarySection, Vec<SummarySection>), String> {
+        self.merge_section_with_below_with_time(
+            project_id,
+            section_id,
+            top_title_override,
+            top_md_override,
+            below_md_override,
+            None,
+        )
+    }
+
+    pub fn merge_section_with_below_with_time(
+        &self,
+        project_id: i64,
+        section_id: i64,
+        top_title_override: Option<&str>,
+        top_md_override: Option<&str>,
+        below_md_override: Option<&str>,
+        top_start_sec: Option<i64>,
+    ) -> Result<(SummarySection, Vec<SummarySection>), String> {
+        let now = Utc::now().to_rfc3339();
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<(SummarySection, Vec<SummarySection>), String> {
+            let duration_sec = Self::get_project_duration_with_conn(&guard, project_id)?;
+            let sections = Self::list_sections_with_conn(&guard, project_id)?;
+            let Some(idx) = sections.iter().position(|s| s.id == section_id) else {
+                return Err(format!(
+                    "Section {section_id} not found in project {project_id}"
+                ));
+            };
+            let Some(below) = sections.get(idx + 1) else {
+                return Err("No section block below to merge with.".to_string());
+            };
+            let top = &sections[idx];
+            let mut merged_start = top.start_sec;
+            if let Some(req_sec) = top_start_sec {
+                let min_sec = if idx > 0 {
+                    (sections[idx - 1].start_sec.floor() as i64).max(0) + 1
+                } else {
+                    0
+                };
+                let max_sec = if let Some(after_below) = sections.get(idx + 2) {
+                    (after_below.start_sec.floor() as i64).max(0) - 1
+                } else {
+                    let span_end = (below.end_sec.max(duration_sec).floor() as i64).max(0);
+                    (span_end - 1).max(min_sec)
+                };
+                if max_sec < min_sec || req_sec < min_sec || req_sec > max_sec {
+                    return Err(format!(
+                        "Section time {req_sec}s must be an integer between {min_sec}s and {max_sec}s."
+                    ));
+                }
+                merged_start = req_sec as f64;
+                if idx > 0 {
+                    let prev_end = merged_start.max(sections[idx - 1].start_sec);
+                    guard.execute(
+                        "UPDATE summary_sections SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                        &[prev_end.into(), sections[idx - 1].id.into(), project_id.into()],
+                    )?;
+                }
+            }
+
+            let merged_title = top_title_override
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+                .unwrap_or(&top.title);
+            let top_md = top_md_override.unwrap_or(&top.markdown_text);
+            let below_md = below_md_override.unwrap_or(&below.markdown_text);
+            let merged_md = Self::join_merged_block_texts(top_md, below_md, "\n\n");
+            let merged_end = top.end_sec.max(below.end_sec).max(merged_start + 1.0);
+
+            guard.execute(
+                r#"
+                UPDATE summary_sections
+                SET title = ?1, markdown_text = ?2, start_sec = ?3, end_sec = ?4, is_edited = 1
+                WHERE id = ?5 AND project_id = ?6
+                "#,
+                &[
+                    merged_title.into(),
+                    merged_md.as_str().into(),
+                    merged_start.into(),
+                    merged_end.into(),
+                    top.id.into(),
+                    project_id.into(),
+                ],
+            )?;
+            guard.execute(
+                "DELETE FROM summary_sections WHERE id = ?1 AND project_id = ?2",
+                &[below.id.into(), project_id.into()],
+            )?;
+            Self::reindex_sections_with_conn(&guard, project_id)?;
+            let _ = guard.execute(
+                "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+                &[now.into(), project_id.into()],
+            );
+
+            let all = Self::list_sections_with_conn(&guard, project_id)?;
+            let merged = all
+                .iter()
+                .find(|s| s.id == top.id)
+                .cloned()
+                .ok_or_else(|| "Merged section could not be loaded".to_string())?;
+            Ok((merged, all))
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
+    }
+
+    pub fn delete_section(
+        &self,
+        project_id: i64,
+        section_id: i64,
+    ) -> Result<Vec<SummarySection>, String> {
+        let now = Utc::now().to_rfc3339();
+        let guard = self.conn.lock().map_err(|e| e.to_string())?;
+        guard.execute_batch("BEGIN IMMEDIATE TRANSACTION;")?;
+        let res = (|| -> Result<Vec<SummarySection>, String> {
+            let sections = Self::list_sections_with_conn(&guard, project_id)?;
+            let Some(idx) = sections.iter().position(|s| s.id == section_id) else {
+                return Err(format!(
+                    "Section {section_id} not found in project {project_id}"
+                ));
+            };
+            let target = &sections[idx];
+            if idx > 0 {
+                let restored_end = sections[idx - 1].end_sec.max(target.end_sec);
+                guard.execute(
+                    "UPDATE summary_sections SET end_sec = ?1 WHERE id = ?2 AND project_id = ?3",
+                    &[restored_end.into(), sections[idx - 1].id.into(), project_id.into()],
+                )?;
+            }
+            guard.execute(
+                "DELETE FROM summary_sections WHERE id = ?1 AND project_id = ?2",
+                &[section_id.into(), project_id.into()],
+            )?;
+            Self::reindex_sections_with_conn(&guard, project_id)?;
+            let _ = guard.execute(
+                "UPDATE projects SET updated_at = ?1 WHERE id = ?2",
+                &[now.into(), project_id.into()],
+            );
+            Self::list_sections_with_conn(&guard, project_id)
+        })();
+
+        match res {
+            Ok(out) => {
+                guard.execute_batch("COMMIT;")?;
+                Ok(out)
+            }
+            Err(e) => {
+                let _ = guard.execute_batch("ROLLBACK;");
+                Err(e)
+            }
+        }
     }
 
     pub fn get_full_project_bundle(&self, project_id: i64) -> Result<Value, String> {
@@ -889,5 +1780,192 @@ impl Database {
             "sentences": sentences,
             "sections": sections,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_test_db(label: &str) -> (Database, PathBuf, i64) {
+        let dir = std::env::temp_dir().join(format!(
+            "lt_db_block_ops_test_{}_{}",
+            label,
+            generate_project_uid()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Database::new(&dir.join("lectures.db")).unwrap();
+        let proj = db
+            .create_project(NewProjectParams {
+                title: "Fisica Tecnica".into(),
+                source_type: "audio".into(),
+                source_input: "/tmp/test.wav".into(),
+                media_kind: "audio".into(),
+                spoken_language: "it".into(),
+                stt_provider: "openrouter".into(),
+                stt_model: "openai/whisper-large-v3-turbo".into(),
+                llm_model: "google/gemini-2.5-flash".into(),
+                clean_transcript: true,
+                summarize_sections: true,
+                min_section_seconds: 120,
+            })
+            .unwrap();
+        db.update_project_media_info(proj.id, None, "audio", "/tmp/test.wav", "/tmp/test.wav", 120.0)
+            .unwrap();
+        (db, dir, proj.id)
+    }
+
+    #[test]
+    fn test_create_block_integer_constraints_45s_to_1m01s_and_merge_below() {
+        let (db, dir, pid) = sample_test_db("bounds_45_61");
+        db.replace_sentences(
+            pid,
+            &[
+                (45.0, 51.0, "Primo blocco.".into(), "Primo blocco.".into()),
+                (61.0, 68.0, "Secondo blocco.".into(), "Secondo blocco.".into()),
+                (62.0, 69.0, "Terzo ravvicinato.".into(), "Terzo ravvicinato.".into()),
+            ],
+        )
+        .unwrap();
+        let initial = db.list_sentences(pid).unwrap();
+        assert_eq!(initial.len(), 3);
+
+        // Exact task example: block at 45s and below at 1:01 (61s) -> allowed integer range is [46, 60]
+        assert!(
+            db.create_sentence_below(pid, Some(initial[0].id), Some(45), None)
+                .is_err(),
+            "45s must be rejected (must be >= 46s)"
+        );
+        assert!(
+            db.create_sentence_below(pid, Some(initial[0].id), Some(61), None)
+                .is_err(),
+            "61s (1:01) must be rejected (must be <= 60s = 1:00)"
+        );
+
+        let (created, after_create, min_sec, max_sec) = db
+            .create_sentence_below(pid, Some(initial[0].id), None, None)
+            .unwrap();
+        assert_eq!(min_sec, 46);
+        assert_eq!(max_sec, 60);
+        assert_eq!(created.text, "");
+        assert!(created.is_edited);
+        assert!(created.start_sec >= 46.0 && created.start_sec <= 60.0);
+        assert_eq!(created.start_sec.fract(), 0.0, "Seconds must be integers");
+        assert_eq!(after_create.len(), 4);
+        assert_eq!(after_create[1].id, created.id);
+
+        // Adjust slider on created block to boundaries 46 and 60 (1:00), rejecting 61
+        let (at_46, _) = db
+            .update_sentence(pid, created.id, "", Some(46))
+            .unwrap();
+        assert_eq!(at_46.start_sec, 46.0);
+        let (at_60, _) = db
+            .update_sentence(pid, created.id, "Blocco inserito a 1:00", Some(60))
+            .unwrap();
+        assert_eq!(at_60.start_sec, 60.0);
+        assert_eq!(at_60.text, "Blocco inserito a 1:00");
+        assert!(db.update_sentence(pid, created.id, "Fuori", Some(61)).is_err());
+
+        // Zero-gap check: block at 61s and block below at 62s have NO integer between them
+        assert!(
+            db.create_sentence_below(pid, Some(initial[1].id), None, None)
+                .is_err(),
+            "61s followed by 62s has no integer strictly between them"
+        );
+
+        // Creating below the very last block (62s, duration 120s) allows [63, 120]
+        let (tail_created, _, tail_min, tail_max) = db
+            .create_sentence_below(pid, Some(initial[2].id), Some(75), None)
+            .unwrap();
+        assert_eq!((tail_min, tail_max), (63, 120));
+        assert_eq!(tail_created.start_sec, 75.0);
+
+        // Creating a block AT duration boundary (120s) succeeds, and creating ANOTHER block past 120s MUST fail
+        let (at_end, _, _, _) = db
+            .create_sentence_below(pid, Some(tail_created.id), Some(120), None)
+            .unwrap();
+        assert!(
+            db.create_sentence_below(pid, Some(at_end.id), None, None).is_err(),
+            "Must forbid infinite block creation past lecture duration (120s)"
+        );
+        db.delete_sentence(pid, at_end.id).unwrap();
+
+        // Cancel/delete tail created block
+        let after_del = db.delete_sentence(pid, tail_created.id).unwrap();
+        assert_eq!(after_del.len(), 4);
+
+        // Contiguous sentence split + Cancel rollback & rightward slider retiming without dead gaps:
+        // Replace with contiguous [45..61] and [61..70], create block (clamps [45..61] -> [45..60]), then Cancel -> restores 61.0!
+        let (db2, dir2, pid2) = sample_test_db("cancel_restore_and_section_bounds");
+        db2.replace_sentences(
+            pid2,
+            &[
+                (45.0, 61.0, "Contiguo A.".into(), "Contiguo A.".into()),
+                (61.0, 70.0, "Contiguo B.".into(), "Contiguo B.".into()),
+            ],
+        )
+        .unwrap();
+        let c_init = db2.list_sentences(pid2).unwrap();
+        let (c_new, c_after, _, _) = db2
+            .create_sentence_below(pid2, Some(c_init[0].id), None, None)
+            .unwrap();
+        assert_eq!(c_after[0].end_sec, 60.0);
+        let c_restored = db2.delete_sentence(pid2, c_new.id).unwrap();
+        assert_eq!(
+            c_restored[0].end_sec, 61.0,
+            "Cancelling/deleting newly created sentence must restore upper contiguous end_sec"
+        );
+
+        // Create at 50s -> [45..50] & [50..61], then move slider right to 56s -> [45..56] & [56..61] (no dead gap),
+        // then merge with below while adjusting slider to 48s!
+        let (c_split, _, _, _) = db2
+            .create_sentence_below(pid2, Some(c_init[0].id), Some(50), None)
+            .unwrap();
+        let (_, c_moved) = db2
+            .update_sentence(pid2, c_split.id, "Split spostato", Some(56))
+            .unwrap();
+        assert_eq!(c_moved[0].end_sec, 56.0);
+        assert_eq!(c_moved[1].start_sec, 56.0);
+        let (c_merged, c_merged_all) = db2
+            .merge_sentence_with_below_with_time(
+                pid2,
+                c_split.id,
+                Some("Unito a 48"),
+                None,
+                Some(48),
+            )
+            .unwrap();
+        assert_eq!(c_merged.start_sec, 48.0);
+        assert_eq!(c_merged_all[0].end_sec, 48.0);
+
+        // Summary section bounds at end of lecture (120s): section at [119..120] cannot create another section past 120s
+        db2.replace_sections(pid2, &[(0.0, 120.0, "Sezione 1".into(), "- Punto".into())])
+            .unwrap();
+        let s_init = db2.list_sections(pid2).unwrap();
+        let (sec_119, _, s_min, s_max) = db2
+            .create_section_below(pid2, Some(s_init[0].id), Some(119), Some("Coda"), Some(""))
+            .unwrap();
+        assert_eq!((s_min, s_max), (1, 119));
+        assert!(
+            db2.create_section_below(pid2, Some(sec_119.id), None, None, None)
+                .is_err(),
+            "Section starting at 119s in a 120s lecture must not allow creating sections past 120s"
+        );
+        let _ = std::fs::remove_dir_all(&dir2);
+
+        // Merge first block (45s) with created block below (60s)
+        let (merged, after_merge) = db
+            .merge_sentence_with_below(pid, initial[0].id, None, None)
+            .unwrap();
+        assert_eq!(after_merge.len(), 3);
+        assert_eq!(merged.start_sec, 45.0);
+        assert!(merged.end_sec >= 60.0);
+        assert_eq!(merged.text, "Primo blocco. Blocco inserito a 1:00");
+        for (expected_seq, row) in after_merge.iter().enumerate() {
+            assert_eq!(row.seq_index, expected_seq as i64);
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

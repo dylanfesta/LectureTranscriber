@@ -115,18 +115,23 @@ pub fn format_transcript_export(
     match fmt.as_str() {
         "srt" => {
             let mut out = String::new();
-            for (idx, s) in sentences.iter().enumerate() {
-                let start = format_timestamp_srt(s.start_sec);
-                let end = format_timestamp_srt(s.end_sec.max(s.start_sec + 0.2));
+            let mut cue_idx = 0usize;
+            for s in sentences {
                 let cue_text = strip_simple_markdown(&s.text)
                     .lines()
                     .map(str::trim)
                     .filter(|l| !l.is_empty())
                     .collect::<Vec<_>>()
                     .join("\n");
+                if cue_text.is_empty() {
+                    continue;
+                }
+                cue_idx += 1;
+                let start = format_timestamp_srt(s.start_sec);
+                let end = format_timestamp_srt(s.end_sec.max(s.start_sec + 0.2));
                 out.push_str(&format!(
                     "{}\n{} --> {}\n{}\n\n",
-                    idx + 1,
+                    cue_idx,
                     start,
                     end,
                     cue_text

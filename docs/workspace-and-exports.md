@@ -16,7 +16,7 @@ Once transcription finishes, the project tab opens the **3-Pane Lecture Workspac
 
 - **Subtle Active Sentence Highlight**: Smoothly highlights the exact sentence being discussed and holds across brief speaker breath pauses so it never flickers.
 - **Single-Click Keypoint Seeking**: **Single-click anywhere on a sentence block** (or its `[MM:SS]` timestamp pill) to move the video/audio player directly to that sentence's timestamp. Normal click-drag and `Shift+Click` text selection still work freely without triggering unwanted jumps.
-- **Per-Tab Transcript Search**: Filter sentences instantly within the active tab while keeping each open tab's search filter independent.
+- **Per-Tab Transcript Search**: Click the eyeglass icon (`🔍`) to the left of **Export Transcript** to toggle a case-insensitive search bar (closed by default) that filters and highlights sentences within the active tab independently of other open tabs.
 
 ---
 
@@ -25,6 +25,7 @@ Once transcription finishes, the project tab opens the **3-Pane Lecture Workspac
 - Displays self-contained lecture sections spanning **at least 1–2+ minutes of audio each** (`60s`–`300s+`), matching 1–2 slides or a coherent subsection of the lecture.
 - **Slow Section-to-Section Sync**: Moves calmly from section to section as the lecture advances.
 - **Single-Click Keypoint Seeking**: **Single-click anywhere on a summary section card** (or its time-range pill) to jump the player to the start of that lecture section and align the transcript automatically.
+- **Per-Tab Summary Search**: Click the eyeglass icon (`🔍`) to the left of **Export Summary** to toggle a case-insensitive search bar (closed by default) that filters and highlights section titles and Markdown bodies within the active tab.
 
 ---
 

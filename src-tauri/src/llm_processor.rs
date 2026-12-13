@@ -36,7 +36,11 @@ pub async fn clean_transcript_sentences(
     sentences: &[TranscriptSentence],
     cancel_flag: &AtomicBool,
 ) -> Result<HashMap<i64, String>, String> {
-    if sentences.is_empty() {
+    let non_empty_sentences: Vec<&TranscriptSentence> = sentences
+        .iter()
+        .filter(|s| !s.text.trim().is_empty())
+        .collect();
+    if non_empty_sentences.is_empty() {
         return Ok(HashMap::new());
     }
     let lang_norm = normalize_spoken_language(&cfg.spoken_language);
@@ -50,9 +54,9 @@ pub async fn clean_transcript_sentences(
         )
     };
 
-    let mut cleaned_map: HashMap<i64, String> = HashMap::with_capacity(sentences.len());
+    let mut cleaned_map: HashMap<i64, String> = HashMap::with_capacity(non_empty_sentences.len());
 
-    for chunk in sentences.chunks(CLEAN_BATCH_SIZE) {
+    for chunk in non_empty_sentences.chunks(CLEAN_BATCH_SIZE) {
         if cancel_flag.load(Ordering::Acquire) {
             return Err("CANCELLED".to_string());
         }
@@ -96,7 +100,7 @@ pub async fn clean_transcript_sentences(
         }
     }
 
-    if !sentences.is_empty() && cleaned_map.is_empty() {
+    if !non_empty_sentences.is_empty() && cleaned_map.is_empty() {
         return Err("LLM cleanup response did not contain valid JSON sentences.".to_string());
     }
 

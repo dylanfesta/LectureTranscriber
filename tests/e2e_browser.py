@@ -92,6 +92,7 @@ class MockOpenRouterHandler(http.server.BaseHTTPRequestHandler):
     stt_delay_sec = 0.0
     llm_delay_sec = 0.0
     two_sections_mode = False
+    custom_segments_45_61_mode = False
     recorded_calls = []
     recorded_llm_calls = []
 
@@ -117,23 +118,47 @@ class MockOpenRouterHandler(http.server.BaseHTTPRequestHandler):
                     "audio_len": audio_len,
                 }
             )
-            payload = {
-                "language": "it",
-                "duration": 8.0,
-                "text": "Buongiorno ehm a tutti. Oggi studiamo il secondo principio della termodinamica.",
-                "segments": [
-                    {
-                        "start": 0.2,
-                        "end": 3.5,
-                        "text": "Buongiorno ehm a tutti.",
-                    },
-                    {
-                        "start": 4.0,
-                        "end": 7.8,
-                        "text": "Oggi studiamo il secondo principio della termodinamica.",
-                    },
-                ],
-            }
+            if MockOpenRouterHandler.custom_segments_45_61_mode:
+                payload = {
+                    "language": "it",
+                    "duration": 130.0,
+                    "text": "Blocco a quarantacinque secondi. Blocco a un minuto e uno. Blocco subito dopo.",
+                    "segments": [
+                        {
+                            "start": 45.0,
+                            "end": 51.0,
+                            "text": "Blocco a quarantacinque secondi.",
+                        },
+                        {
+                            "start": 61.0,
+                            "end": 61.8,
+                            "text": "Blocco a un minuto e uno.",
+                        },
+                        {
+                            "start": 62.0,
+                            "end": 70.0,
+                            "text": "Blocco subito dopo.",
+                        },
+                    ],
+                }
+            else:
+                payload = {
+                    "language": "it",
+                    "duration": 8.0,
+                    "text": "Buongiorno ehm a tutti. Oggi studiamo il secondo principio della termodinamica.",
+                    "segments": [
+                        {
+                            "start": 0.2,
+                            "end": 3.5,
+                            "text": "Buongiorno ehm a tutti.",
+                        },
+                        {
+                            "start": 4.0,
+                            "end": 7.8,
+                            "text": "Oggi studiamo il secondo principio della termodinamica.",
+                        },
+                    ],
+                }
             self._send_json(payload)
             return
 
@@ -691,6 +716,34 @@ def main():
                 label="Tab 1 workspace ready with 2 sentences and 1 summary section",
             )
 
+            # Verify BOTH Transcript and Summary search bars are CLOSED by default, and eyeglass toggle buttons sit directly left of Export buttons!
+            default_search_bars_state = client.execute_js(
+                """
+                const tBtn = document.getElementById('btn-toggle-transcript-search');
+                const tExport = document.getElementById('btn-export-transcript');
+                const tBar = document.getElementById('transcript-search-toolbar');
+                const sBtn = document.getElementById('btn-toggle-summary-search');
+                const sExport = document.getElementById('btn-export-summary');
+                const sBar = document.getElementById('summary-search-toolbar');
+                const tBtnRect = tBtn.getBoundingClientRect();
+                const tExpRect = tExport.getBoundingClientRect();
+                const sBtnRect = sBtn.getBoundingClientRect();
+                const sExpRect = sExport.getBoundingClientRect();
+                return {
+                  tClosedByDefault: tBar.classList.contains('hidden') && tBar.offsetParent === null && tBtn.getAttribute('aria-expanded') === 'false',
+                  sClosedByDefault: sBar.classList.contains('hidden') && sBar.offsetParent === null && sBtn.getAttribute('aria-expanded') === 'false',
+                  tEyeglassLeftOfExport: Boolean(tBtn.querySelector('svg')) && tBtnRect.width > 0 && tBtnRect.right <= tExpRect.left + 1,
+                  sEyeglassLeftOfExport: Boolean(sBtn.querySelector('svg')) && sBtnRect.width > 0 && sBtnRect.right <= sExpRect.left + 1,
+                };
+                """
+            )
+            assert default_search_bars_state == {
+                "tClosedByDefault": True,
+                "sClosedByDefault": True,
+                "tEyeglassLeftOfExport": True,
+                "sEyeglassLeftOfExport": True,
+            }, f"Expected closed-by-default search bars with eyeglass buttons left of Export, got {default_search_bars_state!r}"
+
             # Verify `<video>` loaded over HTTP 206 Range streaming and test synced highlights!
             wait_until(
                 lambda: client.execute_js(
@@ -917,18 +970,26 @@ def main():
                 "tab1RestoredSearch": "Fisica",
             }, f"Per-tab search isolation or code-span search highlight failed: {search_isolation!r}"
 
-            # E2. Verify active-tab edit button & inline lecture rename (Escape cancel + Enter save)
+            # E2. Verify active-tab rename & delete buttons ONLY on the tab (removed from lesson info card below) & inline rename
             tab_rename_info = client.execute_async_js(
                 """
                 const [done] = arguments;
                 (async () => {
-                  // Click Tab 2 so it becomes active; edit button must appear ONLY on active tab
+                  // Click Tab 2 so it becomes active; rename & delete buttons must appear ONLY on active tab, never in .meta-card
                   document.querySelectorAll('.project-tab')[1].click();
                   await new Promise(r => setTimeout(r, 120));
                   const tabs = document.querySelectorAll('.project-tab');
                   const tab1HasEdit = Boolean(tabs[0].querySelector('.tab-edit-btn'));
+                  const tab1HasDelete = Boolean(tabs[0].querySelector('.tab-delete-btn'));
                   const tab2EditBtn = tabs[1].querySelector('.tab-edit-btn');
+                  const tab2DeleteBtn = tabs[1].querySelector('.tab-delete-btn');
                   const tab2HasEdit = Boolean(tab2EditBtn);
+                  const tab2HasDelete = Boolean(tab2DeleteBtn);
+                  const metaHasRenameOrDelete = Boolean(
+                    document.getElementById('btn-rename-project') ||
+                    document.getElementById('btn-delete-active-project') ||
+                    document.querySelector('.meta-card [data-edit-tab], .meta-card [data-delete-tab]')
+                  );
 
                   // Click edit button -> inline input opens; Escape cancels without changing title
                   tab2EditBtn.click();
@@ -954,7 +1015,10 @@ def main():
                   const wsTitleAfterSave = document.getElementById('workspace-project-title')?.textContent.trim();
                   done({
                     tab1HasEdit,
+                    tab1HasDelete,
                     tab2HasEdit,
+                    tab2HasDelete,
+                    metaHasRenameOrDelete,
                     openedWithTitle,
                     titleAfterEsc,
                     tab2TitleAfterSave,
@@ -965,12 +1029,60 @@ def main():
             )
             assert tab_rename_info == {
                 "tab1HasEdit": False,
+                "tab1HasDelete": False,
                 "tab2HasEdit": True,
+                "tab2HasDelete": True,
+                "metaHasRenameOrDelete": False,
                 "openedWithTitle": "Analisi Matematica — Tab 2",
                 "titleAfterEsc": "Analisi Matematica — Tab 2",
                 "tab2TitleAfterSave": "Analisi Matematica — Rinominata",
                 "wsTitleAfterSave": "Analisi Matematica — Rinominata",
-            }, f"Active-tab inline rename check failed: {tab_rename_info!r}"
+            }, f"Active-tab inline rename/delete placement check failed: {tab_rename_info!r}"
+
+            # E3. Verify real WebDriver pointer double-click on tab opens rename, and clicking another tab while rename input is focused switches cleanly on first click!
+            def _find_el_id(css_sel: str) -> str:
+                found = client.command("WebDriver:FindElement", {"using": "css selector", "value": css_sel})
+                val = found.get("value", found)
+                return list(val.values())[0]
+
+            tab2_title_el = _find_el_id(".project-tab.active .project-tab-title")
+            client.command(
+                "WebDriver:PerformActions",
+                {
+                    "actions": [
+                        {
+                            "type": "pointer",
+                            "id": "mouse_tab_dbl",
+                            "parameters": {"pointerType": "mouse"},
+                            "actions": [
+                                {
+                                    "type": "pointerMove",
+                                    "duration": 0,
+                                    "origin": {"element-6066-11e4-a52e-4f735466cecf": tab2_title_el},
+                                    "x": 0,
+                                    "y": 0,
+                                },
+                                {"type": "pointerDown", "button": 0},
+                                {"type": "pointerUp", "button": 0},
+                                {"type": "pointerDown", "button": 0},
+                                {"type": "pointerUp", "button": 0},
+                            ],
+                        }
+                    ]
+                },
+            )
+            assert client.execute_js(
+                "return Boolean(document.querySelector('.project-tab.active .project-tab-rename-input'));"
+            ) is True, "Real pointer double-click on active tab must open inline rename input"
+            client.command("WebDriver:ElementClick", {"id": _find_el_id(".project-tab:not(.active)")})
+            wait_until(
+                lambda: client.execute_js(
+                    "return document.querySelectorAll('.project-tab')[0].classList.contains('active')"
+                    " && !document.querySelector('.project-tab-rename-input');"
+                ),
+                timeout_sec=5.0,
+                label="Single click on Tab 1 while Tab 2 rename input focused switches immediately",
+            )
 
             # F. Verify per-tab `summarizingProjectIds` isolation across Tab 1 & Tab 2:
             # Start slow on-demand summarize on Tab 1 (with 60s = 1 min option!), switch to Tab 2 while running,
@@ -1504,10 +1616,35 @@ def main():
             wait_until(
                 lambda: client.execute_js(
                     "const err = document.getElementById('auth-inline-error');"
-                    "return err && !err.classList.contains('hidden') && err.textContent.length > 0;"
+                    "const inp = document.getElementById('input-unlock-password');"
+                    "return err && !err.classList.contains('hidden') && err.textContent.length > 0"
+                    " && inp && inp.getAttribute('aria-invalid') === 'true';"
                 ),
                 timeout_sec=10.0,
-                label="Inline wrong-password error shown inside #auth-dialog",
+                label="Inline wrong-password error shown inside #auth-dialog with aria-invalid",
+            )
+            # Also simulate Tauri desktop IPC where invoke() rejects with a raw string ("Incorrect password.")
+            client.execute_js(
+                "window.__origTauriForTest = window.__TAURI__;"
+                "window.__TAURI__ = { core: { invoke: () => Promise.reject('Incorrect password.') } };"
+                "document.getElementById('input-unlock-password').value = 'wrong-tauri-pass';"
+                "document.getElementById('input-unlock-password').dispatchEvent(new Event('input', { bubbles: true }));"
+                "document.getElementById('form-unlock-key').requestSubmit();"
+            )
+            wait_until(
+                lambda: client.execute_js(
+                    "const err = document.getElementById('auth-inline-error');"
+                    "const inp = document.getElementById('input-unlock-password');"
+                    "return err && !err.classList.contains('hidden') && err.textContent.trim().length > 0"
+                    " && inp && inp.getAttribute('aria-invalid') === 'true';"
+                ),
+                timeout_sec=10.0,
+                label="Tauri string-rejection wrong-password error shown inside #auth-dialog",
+            )
+            client.execute_js(
+                "if (window.__origTauriForTest === undefined) { delete window.__TAURI__; }"
+                " else { window.__TAURI__ = window.__origTauriForTest; }"
+                "delete window.__origTauriForTest;"
             )
             client.execute_js(
                 "document.getElementById('input-unlock-password').value = 'vault-pass-1';"
@@ -1996,6 +2133,1086 @@ def main():
                 label="last_playback_sec (48.5s) restored after page reload",
             )
             assert restored_pos_ok is True
+
+            # L. Verify Resizable & Snap-Collapsible 3-Column Workspace, Default-Hidden Summary when No Summary,
+            # "Create new block" with Constrained Integer-Seconds Slider (45s & 1:01 -> 46..60), and "Merge with below"!
+            client.command("WebDriver:SetWindowRect", {"width": 1480, "height": 930})
+            MockOpenRouterHandler.custom_segments_45_61_mode = True
+            client.execute_async_js(
+                """
+                const [mockUrl, wavPath, done] = arguments;
+                (async () => {
+                  // Re-enter session key after page reload
+                  const authDlg = document.getElementById('auth-dialog');
+                  if (!authDlg.open) document.getElementById('btn-open-auth').click();
+                  const sel = document.getElementById('select-auth-provider');
+                  sel.value = 'openrouter';
+                  sel.dispatchEvent(new Event('change'));
+                  await new Promise(r => setTimeout(r, 60));
+                  document.getElementById('input-stt-base-url').value = mockUrl;
+                  document.getElementById('input-llm-base-url').value = mockUrl;
+                  const chk = document.getElementById('chk-session-only-key');
+                  chk.checked = true;
+                  chk.dispatchEvent(new Event('change'));
+                  document.getElementById('input-new-apikey').value = 'sk-or-v1-columns-and-blocks-test';
+                  document.getElementById('form-save-key').requestSubmit();
+                  await new Promise(r => setTimeout(r, 120));
+
+                  // Create a new lecture WITHOUT summary (chk-summarize-sections = false)
+                  document.getElementById('btn-new-lecture-tab').click();
+                  document.querySelector('[data-source-type="audio"]').click();
+                  document.getElementById('input-local-path').value = wavPath;
+                  document.getElementById('input-project-title').value = 'Lezione Senza Riassunto 45-61';
+                  document.getElementById('chk-clean-transcript').checked = false;
+                  document.getElementById('chk-summarize-sections').checked = false;
+                  document.getElementById('new-lecture-form').requestSubmit();
+                  done(true);
+                })().catch(e => done(String(e)));
+                """,
+                [mock_base_url, str(audio_long_wav)],
+            )
+            wait_until(
+                lambda: client.execute_js(
+                    "return !document.getElementById('view-workspace').classList.contains('hidden')"
+                    " && document.getElementById('workspace-project-title')?.textContent === 'Lezione Senza Riassunto 45-61'"
+                    " && document.querySelectorAll('.sentence-item').length === 3;"
+                ),
+                timeout_sec=15.0,
+                label="No-summary 45s-61s workspace tab ready with 3 blocks",
+            )
+
+            # L1. Verify top columns bar is gone, Summary rightmost column is collapsed to a vertical handle bar by default
+            # when there is no summary, while tabs WITH a summary show all 3 columns!
+            default_no_summary_cols = client.execute_async_js(
+                """
+                const done = arguments[0];
+                (async () => {
+                  const noTopColumnsBar = document.getElementById('workspace-columns-bar') === null;
+                  const playerEl = document.getElementById('workspace-col-player');
+                  const transEl = document.getElementById('workspace-col-transcript');
+                  const sumEl = document.getElementById('workspace-col-summary');
+                  const barPlayer = document.getElementById('workspace-collapsed-player');
+                  const barTrans = document.getElementById('workspace-collapsed-transcript');
+                  const barSum = document.getElementById('workspace-collapsed-summary');
+                  const r1 = document.getElementById('workspace-resizer-1');
+                  const r2 = document.getElementById('workspace-resizer-2');
+
+                  const barSumRect = barSum.getBoundingClientRect();
+                  const noSumHiddenByDefault =
+                    noTopColumnsBar &&
+                    sumEl.classList.contains('hidden') &&
+                    sumEl.getBoundingClientRect().width === 0 &&
+                    !barSum.classList.contains('hidden') &&
+                    barSumRect.width >= 20 &&
+                    barSumRect.height > 200 &&
+                    Boolean(barSum.querySelector('.collapsed-column-handle')) &&
+                    barPlayer.classList.contains('hidden') &&
+                    barTrans.classList.contains('hidden') &&
+                    !playerEl.classList.contains('hidden') &&
+                    !transEl.classList.contains('hidden') &&
+                    !r1.classList.contains('hidden') &&
+                    r2.classList.contains('hidden');
+
+                  // Switch to Tab 3 (which HAS 2 summary sections) -> Summary column MUST be visible and collapsed bar hidden!
+                  const tabs = document.querySelectorAll('.project-tab');
+                  tabs[2].click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const tabWithSumShowsAll3 =
+                    !playerEl.classList.contains('hidden') &&
+                    !transEl.classList.contains('hidden') &&
+                    !sumEl.classList.contains('hidden') &&
+                    sumEl.getBoundingClientRect().width > 200 &&
+                    barSum.classList.contains('hidden') &&
+                    !r1.classList.contains('hidden') &&
+                    !r2.classList.contains('hidden');
+
+                  // Switch back to Tab 4 (no summary) -> Summary column is STILL collapsed to its vertical handle bar!
+                  tabs[3].click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const backToNoSumStillHidden =
+                    sumEl.classList.contains('hidden') &&
+                    !barSum.classList.contains('hidden');
+
+                  done({ noSumHiddenByDefault, tabWithSumShowsAll3, backToNoSumStillHidden });
+                })();
+                """
+            )
+            assert default_no_summary_cols == {
+                "noSumHiddenByDefault": True,
+                "tabWithSumShowsAll3": True,
+                "backToNoSumStillHidden": True,
+            }, f"Default hidden summary column & vertical handle bar check failed: {default_no_summary_cols!r}"
+
+            # L2. Verify 3-column pointer drag resizing, snap-to-close leaving a vertical handle bar,
+            # pull-to-expand by dragging the vertical handle bar (including mid-drag push-back snap-close!) on
+            # Summary (right), Player (left), and Transcript (center), plus all-closed reopen!
+            resize_and_snap_check = client.execute_async_js(
+                """
+                const done = arguments[0];
+                (async () => {
+                  const tabs = document.querySelectorAll('.project-tab');
+                  tabs[2].click(); // 3-column tab with 2 summary sections
+                  await new Promise(r => setTimeout(r, 120));
+
+                  const playerEl = document.getElementById('workspace-col-player');
+                  const transEl = document.getElementById('workspace-col-transcript');
+                  const sumEl = document.getElementById('workspace-col-summary');
+                  const barPlayer = document.getElementById('workspace-collapsed-player');
+                  const barTrans = document.getElementById('workspace-collapsed-transcript');
+                  const barSum = document.getElementById('workspace-collapsed-summary');
+                  const r1 = document.getElementById('workspace-resizer-1');
+                  const r2 = document.getElementById('workspace-resizer-2');
+
+                  const w0Player = playerEl.getBoundingClientRect().width;
+                  const w0Trans = transEl.getBoundingClientRect().width;
+                  const w0Sum = sumEl.getBoundingClientRect().width;
+
+                  // 1) Drag Resizer 1 right by +110px: Player grows, Transcript shrinks, Summary stays steady
+                  const r1X = r1.getBoundingClientRect().left + 6;
+                  r1.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: r1X }));
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r1X + 110 }));
+                  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r1X + 110 }));
+
+                  const w1Player = playerEl.getBoundingClientRect().width;
+                  const w1Trans = transEl.getBoundingClientRect().width;
+                  const w1Sum = sumEl.getBoundingClientRect().width;
+                  const r1ResizeOk =
+                    Math.abs((w1Player - w0Player) - 110) < 6 &&
+                    Math.abs((w0Trans - w1Trans) - 110) < 6 &&
+                    Math.abs(w1Sum - w0Sum) < 4;
+
+                  // 2) Drag Resizer 2 far right to snap Summary closed completely -> vertical handle bar #workspace-collapsed-summary appears!
+                  const r2X = r2.getBoundingClientRect().left + 6;
+                  const curSumW = sumEl.getBoundingClientRect().width;
+                  r2.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: r2X }));
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r2X + curSumW - 60 }));
+                  const sumSnappedClosedMidDrag =
+                    sumEl.classList.contains('hidden') &&
+                    !barSum.classList.contains('hidden') &&
+                    barSum.getBoundingClientRect().width >= 20;
+                  // Drag back left mid-gesture -> Summary snaps back open!
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r2X + curSumW - 180 }));
+                  const sumReopenedMidDrag =
+                    !sumEl.classList.contains('hidden') &&
+                    barSum.classList.contains('hidden') &&
+                    sumEl.getBoundingClientRect().width >= 195;
+                  // Drag right again to 50px and release -> stays closed with vertical handle bar visible on right edge!
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r2X + curSumW - 50 }));
+                  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r2X + curSumW - 50 }));
+                  const sumStayedClosedWithBar =
+                    sumEl.classList.contains('hidden') &&
+                    !barSum.classList.contains('hidden') &&
+                    barSum.getBoundingClientRect().height > 250;
+
+                  // 3) Pull #workspace-collapsed-summary handle LEFT by 360px -> expands live, push back to 15px -> snaps closed, pull left 360px & release -> stays expanded at ~360px!
+                  const playerWBeforeSumPull = playerEl.getBoundingClientRect().width;
+                  const barSumX = barSum.getBoundingClientRect().left + 10;
+                  barSum.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: barSumX }));
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barSumX - 360 }));
+                  const sumPulledOpenMidDrag = !sumEl.classList.contains('hidden') && Math.abs(sumEl.getBoundingClientRect().width - 360) < 16;
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barSumX - 15 }));
+                  const sumPushedBackClosedMidDrag = sumEl.classList.contains('hidden') && !barSum.classList.contains('hidden');
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barSumX - 360 }));
+                  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: barSumX - 360 }));
+                  const sumPulledOpenFinalOk =
+                    !sumEl.classList.contains('hidden') &&
+                    barSum.classList.contains('hidden') &&
+                    Math.abs(sumEl.getBoundingClientRect().width - 360) < 16 &&
+                    Math.abs(playerEl.getBoundingClientRect().width - playerWBeforeSumPull) < 12;
+
+                  // 4) Drag Resizer 1 far left to snap Player closed -> #workspace-collapsed-player appears on left edge, then pull it RIGHT by 420px to expand Player!
+                  const r1X2 = r1.getBoundingClientRect().left + 6;
+                  const curPlayerW = playerEl.getBoundingClientRect().width;
+                  r1.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: r1X2 }));
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r1X2 - curPlayerW + 50 }));
+                  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r1X2 - curPlayerW + 50 }));
+                  const playerSnappedClosedWithBar =
+                    playerEl.classList.contains('hidden') &&
+                    !barPlayer.classList.contains('hidden') &&
+                    barPlayer.getBoundingClientRect().width >= 20;
+
+                  const barPlayerX = barPlayer.getBoundingClientRect().left + 10;
+                  barPlayer.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: barPlayerX }));
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barPlayerX + 420 }));
+                  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: barPlayerX + 420 }));
+                  const playerPulledOpenOk =
+                    !playerEl.classList.contains('hidden') &&
+                    barPlayer.classList.contains('hidden') &&
+                    Math.abs(playerEl.getBoundingClientRect().width - 420) < 18;
+
+                  // 5) Close Center (Transcript) via its ✕ button -> #workspace-collapsed-transcript appears between Player & Summary:
+                  // test rapid cross-zero drag (-260 -> +30 -> +270), push-back to +15px & release staying closed with exact neighbor widths, then pull RIGHT by 310px to expand!
+                  document.querySelector('[data-close-column="transcript"]').click();
+                  const pBeforeCross = Math.round(playerEl.getBoundingClientRect().width);
+                  const sBeforeCross = Math.round(sumEl.getBoundingClientRect().width);
+                  const centerClosedWithBar =
+                    transEl.classList.contains('hidden') &&
+                    !barTrans.classList.contains('hidden') &&
+                    barTrans.getAttribute('data-expand-dir') === 'both' &&
+                    r1.classList.contains('hidden') &&
+                    r2.classList.contains('hidden');
+                  const barTransX0 = barTrans.getBoundingClientRect().left + 10;
+                  barTrans.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: barTransX0 }));
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barTransX0 - 260 }));
+                  const crossOpenedLeft = !transEl.classList.contains('hidden');
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barTransX0 + 30 }));
+                  const crossJump30Closed = transEl.classList.contains('hidden');
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barTransX0 + 270 }));
+                  const crossOpenedRight = !transEl.classList.contains('hidden');
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barTransX0 + 15 }));
+                  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: barTransX0 + 15 }));
+                  barTrans.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: barTransX0 + 15 }));
+                  const centerPushBackStayedClosed =
+                    crossOpenedLeft &&
+                    crossJump30Closed &&
+                    crossOpenedRight &&
+                    transEl.classList.contains('hidden') &&
+                    Math.abs(Math.round(playerEl.getBoundingClientRect().width) - pBeforeCross) <= 2 &&
+                    Math.abs(Math.round(sumEl.getBoundingClientRect().width) - sBeforeCross) <= 2;
+
+                  const barTransX = barTrans.getBoundingClientRect().left + 10;
+                  barTrans.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: barTransX }));
+                  window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: barTransX + 310 }));
+                  window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: barTransX + 310 }));
+                  const centerPulledOpenOk =
+                    !transEl.classList.contains('hidden') &&
+                    barTrans.classList.contains('hidden') &&
+                    Math.abs(transEl.getBoundingClientRect().width - 310) < 18;
+
+                  // 6) Close all 3 columns via their ✕ buttons -> all 3 vertical handle bars remain visible alongside #workspace-all-closed-state, and clicking/pulling reopens all 3!
+                  document.querySelector('[data-close-column="player"]').click();
+                  document.querySelector('[data-close-column="transcript"]').click();
+                  document.querySelector('[data-close-column="summary"]').click();
+                  const allClosedBannerAndBarsVisible =
+                    !document.getElementById('workspace-all-closed-state').classList.contains('hidden') &&
+                    !barPlayer.classList.contains('hidden') &&
+                    !barTrans.classList.contains('hidden') &&
+                    !barSum.classList.contains('hidden');
+                  barPlayer.click();
+                  barTrans.click();
+                  barSum.click();
+                  r1.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+                  r2.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+                  const reopenedAll3 =
+                    !playerEl.classList.contains('hidden') &&
+                    !transEl.classList.contains('hidden') &&
+                    !sumEl.classList.contains('hidden');
+
+                  // Switch back to Tab 4 (45s & 1:01s lecture) for block editor tests
+                  tabs[3].click();
+                  await new Promise(r => setTimeout(r, 120));
+
+                  done({
+                    r1ResizeOk,
+                    sumSnappedClosedMidDrag,
+                    sumReopenedMidDrag,
+                    sumStayedClosedWithBar,
+                    sumPulledOpenMidDrag,
+                    sumPushedBackClosedMidDrag,
+                    sumPulledOpenFinalOk,
+                    playerSnappedClosedWithBar,
+                    playerPulledOpenOk,
+                    centerClosedWithBar,
+                    centerPushBackStayedClosed,
+                    centerPulledOpenOk,
+                    allClosedBannerAndBarsVisible,
+                    reopenedAll3,
+                  });
+                })().catch(e => done({ error: String(e) }));
+                """
+            )
+            assert resize_and_snap_check == {
+                "r1ResizeOk": True,
+                "sumSnappedClosedMidDrag": True,
+                "sumReopenedMidDrag": True,
+                "sumStayedClosedWithBar": True,
+                "sumPulledOpenMidDrag": True,
+                "sumPushedBackClosedMidDrag": True,
+                "sumPulledOpenFinalOk": True,
+                "playerSnappedClosedWithBar": True,
+                "playerPulledOpenOk": True,
+                "centerClosedWithBar": True,
+                "centerPushBackStayedClosed": True,
+                "centerPulledOpenOk": True,
+                "allClosedBannerAndBarsVisible": True,
+                "reopenedAll3": True,
+            }, f"3-column resize, snap-to-close & vertical handle bar pull-to-expand verification failed: {resize_and_snap_check!r}"
+
+            # L3. Verify "Create new block" (45s & 1:01s -> slider constrained to 46..60 integer seconds) & "Merge with below",
+            # plus automatic opening of hidden Summary column when summary is generated!
+            block_create_and_merge_check = client.execute_async_js(
+                """
+                const done = arguments[0];
+                (async () => {
+                  const initialItems = document.querySelectorAll('.sentence-item');
+                  // Block 0 = 45s (00:45), Block 1 = 61s (01:01), Block 2 = 62s (01:02)
+                  const b1CreateDisabled = initialItems[1].querySelector('[data-create-sentence]').disabled;
+                  const b2NoMergeBelow = initialItems[2].querySelector('[data-merge-sentence]') === null;
+
+                  // 1) Click "+ Create new block" on Block 0 (45s, followed by 1:01 = 61s) ->
+                  // new empty block appears below with slider constrained strictly to [46, 60] step=1!
+                  initialItems[0].querySelector('[data-create-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const afterCreateCancelItems = document.querySelectorAll('.sentence-item');
+                  const countDuringCreate1 = afterCreateCancelItems.length;
+                  const slider1 = afterCreateCancelItems[1].querySelector('input[type="range"].block-time-slider');
+                  const ta1 = afterCreateCancelItems[1].querySelector('textarea');
+                  const slider1Attrs = slider1
+                    ? { min: slider1.min, max: slider1.max, step: slider1.step, emptyText: ta1.value === '' }
+                    : null;
+
+                  // Click Cancel on uncommitted newly created block -> removes it cleanly (back to 3 blocks)
+                  afterCreateCancelItems[1].querySelector('[data-cancel-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const countAfterCancelNew = document.querySelectorAll('.sentence-item').length;
+
+                  // 2) Create new block below Block 0 (45s) again, set slider to 48s (00:48), and Save WHILE EMPTY!
+                  document.querySelectorAll('.sentence-item')[0].querySelector('[data-create-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const createdRow = document.querySelectorAll('.sentence-item')[1];
+                  const slider2 = createdRow.querySelector('input[type="range"].block-time-slider');
+                  slider2.value = '48';
+                  slider2.dispatchEvent(new Event('input', { bubbles: true }));
+                  const livePillAt48 = createdRow.querySelector('[data-seek-sec]')?.textContent.trim();
+                  createdRow.querySelector('[data-save-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+
+                  const savedEmptyRow = document.querySelectorAll('.sentence-item')[1];
+                  const hasEmptyPlaceholder = Boolean(savedEmptyRow.querySelector('.sentence-empty-placeholder'));
+                  const savedEmptyPill = savedEmptyRow.querySelector('[data-seek-sec]')?.textContent.trim();
+
+                  // 3) Re-open that block via ✎ Edit, move slider to upper bound 60 (01:00), type Markdown text, and Save!
+                  savedEmptyRow.querySelector('[data-edit-sentence]').click();
+                  const reopenedRow = document.querySelectorAll('.sentence-item')[1];
+                  const slider3 = reopenedRow.querySelector('input[type="range"].block-time-slider');
+                  const reopenedBounds = { min: slider3.min, max: slider3.max, step: slider3.step };
+                  slider3.value = '60';
+                  slider3.dispatchEvent(new Event('input', { bubbles: true }));
+                  reopenedRow.querySelector('textarea').value = 'Inserito a **un minuto** esatto.';
+                  reopenedRow.querySelector('[data-save-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+
+                  const rowAt60 = document.querySelectorAll('.sentence-item')[1];
+                  const pillAt60 = rowAt60.querySelector('[data-seek-sec]')?.textContent.trim();
+                  const htmlAt60 = rowAt60.querySelector('.sentence-text')?.innerHTML || '';
+
+                  // 4) Create new block below the LAST block (62s, duration 130s) -> bounds [63, 130]
+                  const itemsBeforeTail = document.querySelectorAll('.sentence-item');
+                  itemsBeforeTail[itemsBeforeTail.length - 1].querySelector('[data-create-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const tailRow = document.querySelectorAll('.sentence-item')[4];
+                  const tailSlider = tailRow.querySelector('input[type="range"].block-time-slider');
+                  const tailBounds = { min: tailSlider.min, max: tailSlider.max, step: tailSlider.step };
+                  tailSlider.value = '95';
+                  tailSlider.dispatchEvent(new Event('input', { bubbles: true }));
+                  tailRow.querySelector('textarea').value = ' Osservazione conclusiva.';
+                  tailRow.querySelector('[data-save-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+
+                  // 5) "Merge with below": merge Block 0 (45s) with Block 1 (60s) below it!
+                  document.querySelectorAll('.sentence-item')[0].querySelector('[data-merge-sentence]').click();
+                  await new Promise(r => setTimeout(r, 140));
+                  const afterMerge1 = document.querySelectorAll('.sentence-item');
+                  const merged0Pill = afterMerge1[0].querySelector('[data-seek-sec]')?.textContent.trim();
+                  const merged0Html = afterMerge1[0].querySelector('.sentence-text')?.innerHTML || '';
+
+                  // 6) "Merge with below" FROM INSIDE open editor with unsaved draft modification!
+                  afterMerge1[1].querySelector('[data-edit-sentence]').click();
+                  const editingMid = document.querySelectorAll('.sentence-item')[1];
+                  editingMid.querySelector('textarea').value = 'Bozza modificata prima di unire.';
+                  editingMid.querySelector('[data-merge-sentence]').click();
+                  await new Promise(r => setTimeout(r, 140));
+
+                  const projectsResp = await (await fetch('/api/projects?open_only=1')).json();
+                  const tab4Id = projectsResp.projects[3].id;
+                  const persistedTab4 = await (await fetch(`/api/projects/${tab4Id}`)).json();
+
+                  // 7) Generate summary on this no-summary tab -> hidden Summary column MUST open automatically!
+                  const sumHiddenBeforeGenerate = document.getElementById('workspace-col-summary').classList.contains('hidden');
+                  document.getElementById('btn-rerun-summarize').click();
+                  for (let i = 0; i < 40; i++) {
+                    if (!document.getElementById('btn-rerun-summarize').disabled) break;
+                    await new Promise(r => setTimeout(r, 80));
+                  }
+                  const sumOpenedAfterGenerate =
+                    !document.getElementById('workspace-col-summary').classList.contains('hidden') &&
+                    document.querySelectorAll('.section-card').length >= 1;
+
+                  done({
+                    b1CreateDisabled,
+                    b2NoMergeBelow,
+                    countDuringCreate1,
+                    slider1Attrs,
+                    countAfterCancelNew,
+                    livePillAt48,
+                    hasEmptyPlaceholder,
+                    savedEmptyPill,
+                    reopenedBounds,
+                    pillAt60,
+                    hasBoldAt60: htmlAt60.includes('<strong>un minuto</strong>'),
+                    tailBounds,
+                    merged0Pill,
+                    merged0Combined:
+                      merged0Html.includes('Blocco a quarantacinque secondi.') &&
+                      merged0Html.includes('<strong>un minuto</strong>'),
+                    finalSentenceCount: persistedTab4.sentences.length,
+                    dbMergedDraftText: persistedTab4.sentences[1].text,
+                    allStartsIntegers: persistedTab4.sentences.every(s => Number.isInteger(s.start_sec)),
+                    sumHiddenBeforeGenerate,
+                    sumOpenedAfterGenerate,
+                  });
+                })().catch(e => done({ error: String(e) }));
+                """
+            )
+            assert block_create_and_merge_check == {
+                "b1CreateDisabled": True,
+                "b2NoMergeBelow": True,
+                "countDuringCreate1": 4,
+                "slider1Attrs": {"min": "46", "max": "60", "step": "1", "emptyText": True},
+                "countAfterCancelNew": 3,
+                "livePillAt48": "00:48",
+                "hasEmptyPlaceholder": True,
+                "savedEmptyPill": "00:48",
+                "reopenedBounds": {"min": "46", "max": "60", "step": "1"},
+                "pillAt60": "01:00",
+                "hasBoldAt60": True,
+                "tailBounds": {"min": "63", "max": "130", "step": "1"},
+                "merged0Pill": "00:45",
+                "merged0Combined": True,
+                "finalSentenceCount": 3,
+                "dbMergedDraftText": "Bozza modificata prima di unire. Blocco subito dopo.",
+                "allStartsIntegers": True,
+                "sumHiddenBeforeGenerate": True,
+                "sumOpenedAfterGenerate": True,
+            }, f"Block create (45s..1:01s -> 46..60 slider) & merge-with-below failed: {block_create_and_merge_check!r}"
+
+            # L4. Attack review edge cases in live Firefox:
+            #  1) Repeated 3x snap-close + reopen on Summary MUST NOT shrink Player or leak weights across tabs!
+            #  2) Summary Section block create, integer slider retiming, Cancel end_sec rollback, empty-section title auto-save, & slider-aware merge-with-below!
+            #  3) Active transcript search filter + "Create new block" -> saved empty/non-matching block stays visible until search changes!
+            #  4) Duration boundary guard on final block (130s in 130s lecture -> "+ Create new block" disabled) & rapid double-click merge/create serialization!
+            review_edge_cases = client.execute_async_js(
+                """
+                const done = arguments[0];
+                (async () => {
+                  const tabs = document.querySelectorAll('.project-tab');
+                  // Measure Tab 3 (index 2) 3-column widths before snapping on Tab 4 (index 3)
+                  tabs[2].click();
+                  await new Promise(r => setTimeout(r, 100));
+                  document.getElementById('workspace-resizer-1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+                  const tab3PlayerWBefore = document.getElementById('workspace-col-player').getBoundingClientRect().width;
+
+                  // Switch back to Tab 4 (index 3) and snap Summary closed + reopen via vertical collapsed bar 3 times in a row!
+                  tabs[3].click();
+                  await new Promise(r => setTimeout(r, 100));
+                  document.getElementById('workspace-resizer-1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+                  const playerEl = document.getElementById('workspace-col-player');
+                  const sumEl = document.getElementById('workspace-col-summary');
+                  const barSum = document.getElementById('workspace-collapsed-summary');
+                  const r2 = document.getElementById('workspace-resizer-2');
+                  const wPlayerInit = playerEl.getBoundingClientRect().width;
+                  for (let cycle = 0; cycle < 3; cycle++) {
+                    const r2X = r2.getBoundingClientRect().left + 6;
+                    const curSumW = sumEl.getBoundingClientRect().width;
+                    r2.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: r2X }));
+                    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r2X + curSumW - 40 }));
+                    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r2X + curSumW - 40 }));
+                    barSum.click();
+                  }
+                  const wPlayerAfter3SnapReopen = playerEl.getBoundingClientRect().width;
+                  const noSnapReopenDrift = Math.abs(wPlayerAfter3SnapReopen - wPlayerInit) < 5;
+
+                  // Now leave Summary snapped closed on Tab 4 and check Tab 3 -> Tab 3 must NOT be distorted!
+                  {
+                    const r2X = r2.getBoundingClientRect().left + 6;
+                    const curSumW = sumEl.getBoundingClientRect().width;
+                    r2.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, button: 0, clientX: r2X }));
+                    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: r2X + curSumW - 40 }));
+                    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: r2X + curSumW - 40 }));
+                  }
+                  tabs[2].click();
+                  await new Promise(r => setTimeout(r, 100));
+                  const tab3IsolatedOk =
+                    !sumEl.classList.contains('hidden') &&
+                    Math.abs(playerEl.getBoundingClientRect().width - tab3PlayerWBefore) < 5;
+
+                  // 2) Summary Section block create + Cancel rollback + empty-section title auto-save + slider-aware merge-with-below on Tab 3 (2 sections: 0..65, 65..130)
+                  const initSecCards = document.querySelectorAll('.section-card');
+                  const sec0PillBefore = initSecCards[0].querySelector('[data-seek-sec]').textContent.trim();
+                  initSecCards[0].querySelector('[data-create-sec]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const secCardsDuringCancel = document.querySelectorAll('.section-card');
+                  const secSliderCancel = secCardsDuringCancel[1].querySelector('input[type="range"].block-time-slider');
+                  const secSliderBounds = { min: secSliderCancel.min, max: secSliderCancel.max, step: secSliderCancel.step };
+                  secCardsDuringCancel[1].querySelector('[data-cancel-sec]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const sec0PillAfterCancel = document.querySelectorAll('.section-card')[0].querySelector('[data-seek-sec]').textContent.trim();
+                  const secCancelRestoredOk =
+                    document.querySelectorAll('.section-card').length === 2 &&
+                    sec0PillAfterCancel === sec0PillBefore;
+
+                  // Create section below Section 0, change ONLY title (keep markdown empty!) & switch to Section 2 -> title must auto-save!
+                  document.querySelectorAll('.section-card')[0].querySelector('[data-create-sec]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const createdSecCard = document.querySelectorAll('.section-card')[1];
+                  createdSecCard.querySelector('input[type="text"]').value = 'Slide Intermedia Vuota';
+                  document.querySelectorAll('.section-card')[2].querySelector('[data-edit-sec]').click();
+                  await new Promise(r => setTimeout(r, 140));
+                  const emptySecTitleSaved =
+                    (document.querySelectorAll('.section-card')[1].querySelector('.section-card-title')?.textContent || '').includes('Slide Intermedia Vuota');
+                  document.querySelector('[data-cancel-sec]').click();
+
+                  // Open created Section 1, drag slider to 25s, type markdown, and click "Merge with below" directly inside editor -> merged section MUST start at 25s!
+                  document.querySelectorAll('.section-card')[1].querySelector('[data-edit-sec]').click();
+                  const editingSec1 = document.querySelectorAll('.section-card')[1];
+                  const sec1Slider = editingSec1.querySelector('input[type="range"].block-time-slider');
+                  sec1Slider.value = '25';
+                  sec1Slider.dispatchEvent(new Event('input', { bubbles: true }));
+                  editingSec1.querySelector('textarea').value = '- **Premessa a 25s**';
+                  editingSec1.querySelector('[data-merge-sec]').click();
+                  await new Promise(r => setTimeout(r, 140));
+                  const mergedSec1Pill = document.querySelectorAll('.section-card')[1].querySelector('[data-seek-sec]').textContent.trim();
+                  const secMergeKeptSlider25 =
+                    document.querySelectorAll('.section-card').length === 2 &&
+                    mergedSec1Pill.startsWith('00:25');
+
+                  // 3) Switch back to Tab 4, reopen Summary via its vertical collapsed handle bar, test Filtered Transcript Search + Create New Block!
+                  tabs[3].click();
+                  await new Promise(r => setTimeout(r, 100));
+                  barSum.click();
+
+                  const searchInp = document.getElementById('input-transcript-search');
+                  searchInp.value = 'quarantacinque';
+                  searchInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const visibleBeforeFilteredCreate = document.querySelectorAll('.sentence-item').length;
+                  document.querySelectorAll('.sentence-item')[0].querySelector('[data-create-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const filteredCreatedRow = document.querySelectorAll('.sentence-item')[1];
+                  const fSlider = filteredCreatedRow.querySelector('input[type="range"].block-time-slider');
+                  fSlider.value = '52';
+                  fSlider.dispatchEvent(new Event('input', { bubbles: true }));
+                  filteredCreatedRow.querySelector('[data-save-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const stayedVisibleAfterFilteredSave =
+                    document.querySelectorAll('.sentence-item').length === visibleBeforeFilteredCreate + 1 &&
+                    document.querySelectorAll('.sentence-item')[1].querySelector('[data-seek-sec]')?.textContent.trim() === '00:52';
+
+                  // Changing search query clears pinned state, and clearing search shows all 4 blocks
+                  searchInp.value = 'quarantacinque ';
+                  searchInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  searchInp.value = '';
+                  searchInp.dispatchEvent(new Event('input', { bubbles: true }));
+
+                  // 4) Duration boundary guard on final block (create at 130s in 130s lecture -> "+ Create new block" on 130s block MUST be disabled!)
+                  const allRowsBefore130 = document.querySelectorAll('.sentence-item');
+                  allRowsBefore130[allRowsBefore130.length - 1].querySelector('[data-create-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const row130 = document.querySelectorAll('.sentence-item')[document.querySelectorAll('.sentence-item').length - 1];
+                  const slider130 = row130.querySelector('input[type="range"].block-time-slider');
+                  slider130.value = '130';
+                  slider130.dispatchEvent(new Event('input', { bubbles: true }));
+                  row130.querySelector('[data-save-sentence]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const savedRow130 = document.querySelectorAll('.sentence-item')[document.querySelectorAll('.sentence-item').length - 1];
+                  const createDisabledAtLectureEnd = savedRow130.querySelector('[data-create-sentence]').disabled === true;
+
+                  // 5) Rapid double-click on "Merge with below" over simulated 120ms latency MUST merge ONLY ONCE (not destroy 2 blocks)!
+                  const countBeforeDoubleMerge = document.querySelectorAll('.sentence-item').length;
+                  const origFetch = window.fetch.bind(window);
+                  window.fetch = async (url, opts) => {
+                    if (String(url).includes('/merge-below')) {
+                      await new Promise(r => setTimeout(r, 120));
+                    }
+                    return origFetch(url, opts);
+                  };
+                  try {
+                    const mergeBtn0 = document.querySelectorAll('.sentence-item')[0].querySelector('[data-merge-sentence]');
+                    mergeBtn0.click();
+                    mergeBtn0.click();
+                    await new Promise(r => setTimeout(r, 260));
+                  } finally {
+                    window.fetch = origFetch;
+                  }
+                  const countAfterDoubleMerge = document.querySelectorAll('.sentence-item').length;
+                  const doubleClickMergedOnlyOne = countAfterDoubleMerge === countBeforeDoubleMerge - 1;
+
+                  done({
+                    noSnapReopenDrift,
+                    tab3IsolatedOk,
+                    secSliderBounds,
+                    secCancelRestoredOk,
+                    emptySecTitleSaved,
+                    secMergeKeptSlider25,
+                    stayedVisibleAfterFilteredSave,
+                    createDisabledAtLectureEnd,
+                    doubleClickMergedOnlyOne,
+                  });
+                })().catch(e => done({ error: String(e) }));
+                """
+            )
+            assert review_edge_cases == {
+                "noSnapReopenDrift": True,
+                "tab3IsolatedOk": True,
+                "secSliderBounds": {"min": "1", "max": "64", "step": "1"},
+                "secCancelRestoredOk": True,
+                "emptySecTitleSaved": True,
+                "secMergeKeptSlider25": True,
+                "stayedVisibleAfterFilteredSave": True,
+                "createDisabledAtLectureEnd": True,
+                "doubleClickMergedOnlyOne": True,
+            }, f"Review edge-case E2E checks failed: {review_edge_cases!r}"
+
+            # L4b. Verify collapsible eyeglass search bars on BOTH Transcript and Summary:
+            # closed by default on fresh tabs, toggle open & focus via eyeglass button, case-insensitive filtering + <mark>
+            # highlighting (uppercase/lowercase/mixed-case across section titles & Markdown bodies), per-tab isolation,
+            # Escape-key close + filter reset, and eyeglass toggle close + filter reset!
+            eyeglass_search_e2e = client.execute_async_js(
+                """
+                const done = arguments[0];
+                (async () => {
+                  const tabs = document.querySelectorAll('.project-tab');
+                  // Switch to Tab 3 (index 2), which has 2 summary sections ("Slide 1–2: Secondo Principio" & "Slide 3–4: Ciclo di Carnot")
+                  // and has never had either search bar opened!
+                  tabs[2].click();
+                  await new Promise(r => setTimeout(r, 100));
+
+                  const tBtn = document.getElementById('btn-toggle-transcript-search');
+                  const tBar = document.getElementById('transcript-search-toolbar');
+                  const tInp = document.getElementById('input-transcript-search');
+                  const sBtn = document.getElementById('btn-toggle-summary-search');
+                  const sBar = document.getElementById('summary-search-toolbar');
+                  const sInp = document.getElementById('input-summary-search');
+
+                  const tab3InitiallyClosed =
+                    tBar.classList.contains('hidden') &&
+                    sBar.classList.contains('hidden') &&
+                    tBtn.getAttribute('aria-expanded') === 'false' &&
+                    sBtn.getAttribute('aria-expanded') === 'false';
+
+                  // 1) Click Transcript eyeglass -> opens #transcript-search-toolbar and focuses #input-transcript-search
+                  tBtn.click();
+                  const tOpenedAndFocused =
+                    !tBar.classList.contains('hidden') &&
+                    tBar.offsetParent !== null &&
+                    tBtn.getAttribute('aria-expanded') === 'true' &&
+                    document.activeElement === tInp;
+
+                  // Case-insensitive search in Transcript: uppercase "TERMODINAMICA" matches lowercase "termodinamica"
+                  tInp.value = 'TERMODINAMICA';
+                  tInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const tFilteredUpperCount = document.querySelectorAll('.sentence-item').length;
+                  const tUpperHighlightPreservesCase =
+                    (document.querySelector('.sentence-item .sentence-text')?.innerHTML || '').includes('<mark>termodinamica</mark>');
+
+                  // Press Escape inside #input-transcript-search -> closes bar, resets filter, restores all sentences & focuses eyeglass button
+                  tInp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+                  const tClosedOnEscape =
+                    tBar.classList.contains('hidden') &&
+                    tBtn.getAttribute('aria-expanded') === 'false' &&
+                    tInp.value === '' &&
+                    document.querySelectorAll('.sentence-item').length === 2 &&
+                    document.activeElement === tBtn;
+
+                  // 2) Click Summary eyeglass -> opens #summary-search-toolbar and focuses #input-summary-search
+                  sBtn.click();
+                  const sOpenedAndFocused =
+                    !sBar.classList.contains('hidden') &&
+                    sBar.offsetParent !== null &&
+                    sBtn.getAttribute('aria-expanded') === 'true' &&
+                    document.activeElement === sInp;
+
+                  // Case-insensitive search in Summary section title ("iNtErMeDiA" matches Section 2 "Slide Intermedia Vuota", preserving section number "2.")
+                  sInp.value = 'iNtErMeDiA';
+                  sInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const sCardsSec2 = document.querySelectorAll('.section-card');
+                  const sSec2Count = sCardsSec2.length;
+                  const sSec2TitleHtml = sCardsSec2[0]?.querySelector('.section-card-title')?.innerHTML || '';
+                  const sCarnotMatchedAndNumberPreserved =
+                    sSec2Count === 1 &&
+                    sSec2TitleHtml.startsWith('2. ') &&
+                    sSec2TitleHtml.includes('<mark>Intermedia</mark>');
+
+                  // Case-insensitive search in Summary Markdown body ("ENTROPIA" matches "**Entropia**", disabling merge-below when Section 2 is filtered out)
+                  sInp.value = 'ENTROPIA';
+                  sInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const sCardsEntropia = document.querySelectorAll('.section-card');
+                  const sEntropiaBodyHtml = sCardsEntropia[0]?.querySelector('.markdown-body')?.innerHTML || '';
+                  const sMergeDisabledWhileNextFiltered =
+                    sCardsEntropia.length === 1 &&
+                    sEntropiaBodyHtml.includes('<mark>Entropia</mark>') &&
+                    sCardsEntropia[0]?.querySelector('[data-merge-sec]')?.disabled === true;
+
+                  // Non-matching Summary search shows localized no-matches state
+                  sInp.value = 'QUANTISTICA_INESISTENTE';
+                  sInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const sNoMatchesShown =
+                    document.querySelectorAll('.section-card').length === 0 &&
+                    Boolean(document.querySelector('#summary-sections-list .empty-pane-state'));
+
+                  // Keep "RENDIMENTO MASSIMO" active on Tab 3, switch to Tab 2 -> Tab 2's Summary search bar MUST remain closed & unfiltered!
+                  sInp.value = 'RENDIMENTO MASSIMO';
+                  sInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  tabs[1].click();
+                  await new Promise(r => setTimeout(r, 100));
+                  const tab2SummaryIsolated =
+                    sBar.classList.contains('hidden') &&
+                    sBtn.getAttribute('aria-expanded') === 'false' &&
+                    sInp.value === '' &&
+                    document.querySelectorAll('.section-card').length === 1;
+
+                  // Switch back to Tab 3 -> Tab 3's open Summary search bar & "RENDIMENTO MASSIMO" filter are restored!
+                  tabs[2].click();
+                  await new Promise(r => setTimeout(r, 100));
+                  const tab3SummaryRestored =
+                    !sBar.classList.contains('hidden') &&
+                    sInp.value === 'RENDIMENTO MASSIMO' &&
+                    document.querySelectorAll('.section-card').length === 1 &&
+                    (document.querySelector('.section-card .markdown-body')?.innerHTML || '').includes('<mark>Rendimento massimo</mark>');
+
+                  // Also verify creating & cancelling a new summary section while Summary filter is active stays visible during edit and cleans up on cancel
+                  document.querySelector('.section-card [data-create-sec]').click();
+                  await new Promise(r => setTimeout(r, 120));
+                  const sVisibleDuringFilteredCreate = document.querySelectorAll('.section-card').length === 2;
+                  document.querySelector('[data-cancel-sec]').click();
+                  await new Promise(r => setTimeout(r, 120));
+
+                  // Click eyeglass button again -> closes Summary search bar, clears filter & restores all 2 sections!
+                  sBtn.click();
+                  const sClosedAndResetOnEyeglassClick =
+                    sVisibleDuringFilteredCreate &&
+                    sBar.classList.contains('hidden') &&
+                    sBtn.getAttribute('aria-expanded') === 'false' &&
+                    sInp.value === '' &&
+                    document.querySelectorAll('.section-card').length === 2;
+
+                  // 3) Attack edge cases:
+                  // (a) Stale Merge-with-below bug when cancelling edit on a non-matching block below a matching block (both Transcript & Summary)
+                  document.querySelectorAll('.sentence-item')[1].querySelector('[data-edit-sentence]').click();
+                  tBtn.click();
+                  tInp.value = 'SCHEDA'; // matches Sentence 0 ('Frase salvata cambiando scheda') only; Sentence 1 stays visible only while editing
+                  tInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const tMergeEnabledWhileBelowEditing =
+                    document.querySelectorAll('.sentence-item').length === 2 &&
+                    document.querySelectorAll('.sentence-item')[0].querySelector('[data-merge-sentence]').disabled === false;
+                  document.querySelector('[data-cancel-sentence]').click();
+                  const tMergeDisabledAfterBelowCancel =
+                    document.querySelectorAll('.sentence-item').length === 1 &&
+                    document.querySelectorAll('.sentence-item')[0].querySelector('[data-merge-sentence]').disabled === true &&
+                    document.getElementById('transcript-count-badge').textContent.trim() === '1 / 2';
+
+                  // (b) Native <input type="search"> clear (`search` event with empty value) keeps search bar OPEN while resetting filter & count badge!
+                  tInp.value = '';
+                  tInp.dispatchEvent(new Event('search', { bubbles: true }));
+                  const tNativeSearchClearKeepsBarOpen =
+                    !tBar.classList.contains('hidden') &&
+                    tBtn.getAttribute('aria-expanded') === 'true' &&
+                    document.querySelectorAll('.sentence-item').length === 2 &&
+                    document.getElementById('transcript-count-badge').textContent.trim() === '2';
+                  tBtn.click(); // close Transcript search bar
+
+                  // Same stale Merge-with-below cancel check on Summary Section 2 + cross-tag Markdown highlight ("ENTROPIA: `DS" across **Entropia**: `dS >= 0`)
+                  document.querySelectorAll('.section-card')[1].querySelector('[data-edit-sec]').click();
+                  sBtn.click();
+                  sInp.value = 'ENTROPIA: DS';
+                  sInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const sMergeEnabledWhileBelowEditing =
+                    document.querySelectorAll('.section-card').length === 2 &&
+                    document.querySelectorAll('.section-card')[0].querySelector('[data-merge-sec]').disabled === false;
+                  document.querySelector('[data-cancel-sec]').click();
+                  const sBodyCrossTagHtml = document.querySelector('.section-card .markdown-body')?.innerHTML || '';
+                  const sMergeDisabledAndCrossTagHighlighted =
+                    document.querySelectorAll('.section-card').length === 1 &&
+                    document.querySelectorAll('.section-card')[0].querySelector('[data-merge-sec]').disabled === true &&
+                    sBodyCrossTagHtml.includes('<strong><mark>Entropia</mark></strong><mark>: </mark><code><mark>dS</mark>') &&
+                    document.getElementById('summary-count-badge').textContent.trim() === '1 / 2';
+
+                  // (c) Light Mode + Dandelion Gold palette <mark> visual contrast check
+                  const prevTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                  const prevPalette = document.documentElement.getAttribute('data-color-theme') || 'blue';
+                  document.documentElement.setAttribute('data-theme', 'light');
+                  document.documentElement.setAttribute('data-color-theme', 'dandelion');
+                  const markEl = document.querySelector('.section-card .markdown-body mark');
+                  const markStyle = markEl ? window.getComputedStyle(markEl) : null;
+                  const cardStyle = window.getComputedStyle(document.querySelector('.section-card'));
+                  const lightModeMarkVisible = Boolean(
+                    markStyle &&
+                      markStyle.backgroundColor !== cardStyle.backgroundColor &&
+                      markStyle.boxShadow &&
+                      markStyle.boxShadow !== 'none'
+                  );
+                  document.documentElement.setAttribute('data-theme', prevTheme);
+                  document.documentElement.setAttribute('data-color-theme', prevPalette);
+                  sBtn.click(); // close Summary search bar
+
+                  // (d) Narrow 200px minimum column width in Italian ('it') UI: eyeglass button MUST stay strictly to the left of Export on the SAME horizontal row!
+                  document.getElementById('btn-open-appearance').click();
+                  document.getElementById('btn-ui-lang-it').click();
+                  document.getElementById('appearance-dialog').close();
+                  const transCol = document.getElementById('workspace-col-transcript');
+                  const sumCol = document.getElementById('workspace-col-summary');
+                  const prevTransFlex = transCol.style.flex;
+                  const prevSumFlex = sumCol.style.flex;
+                  transCol.style.flex = '0 0 200px';
+                  sumCol.style.flex = '0 0 200px';
+                  const tBtnRect200 = tBtn.getBoundingClientRect();
+                  const tExpRect200 = document.getElementById('btn-export-transcript').getBoundingClientRect();
+                  const sBtnRect200 = sBtn.getBoundingClientRect();
+                  const sExpRect200 = document.getElementById('btn-export-summary').getBoundingClientRect();
+                  const tColRect200 = transCol.getBoundingClientRect();
+                  const sColRect200 = sumCol.getBoundingClientRect();
+                  const narrow200ItEyeglassLeftOfExport =
+                    tBtnRect200.width >= 22 &&
+                    tBtnRect200.left >= tColRect200.left &&
+                    tBtnRect200.right <= tExpRect200.left + 1 &&
+                    Math.abs(tBtnRect200.top - tExpRect200.top) < 6 &&
+                    tExpRect200.right <= tColRect200.right + 1 &&
+                    sBtnRect200.width >= 22 &&
+                    sBtnRect200.left >= sColRect200.left &&
+                    sBtnRect200.right <= sExpRect200.left + 1 &&
+                    Math.abs(sBtnRect200.top - sExpRect200.top) < 6 &&
+                    sExpRect200.right <= sColRect200.right + 1;
+                  transCol.style.flex = prevTransFlex;
+                  sumCol.style.flex = prevSumFlex;
+
+                  // (e) Closing a tab with an open search filter (`[data-close-tab]`) and reopening it from Projects Library (`[data-lib-open]`)
+                  // MUST reopen with both search bars closed by default and unfiltered!
+                  tBtn.click();
+                  tInp.value = 'TERMODINAMICA';
+                  tInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  sBtn.click();
+                  sInp.value = 'ENTROPIA';
+                  sInp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const tab3Title = document.getElementById('workspace-project-title').textContent.trim();
+                  document.querySelector('.project-tab.active [data-close-tab]').click();
+                  await new Promise(r => setTimeout(r, 140));
+                  document.getElementById('btn-open-library').click();
+                  await new Promise(r => setTimeout(r, 100));
+                  const libItems = Array.from(document.querySelectorAll('#library-projects-list .library-item'));
+                  const targetLibItem = libItems.find(item => (item.textContent || '').includes(tab3Title));
+                  targetLibItem.querySelector('[data-lib-open]').click();
+                  await new Promise(r => setTimeout(r, 140));
+                  const reopenedFromLibraryClosedByDefault =
+                    tBar.classList.contains('hidden') &&
+                    sBar.classList.contains('hidden') &&
+                    tBtn.getAttribute('aria-expanded') === 'false' &&
+                    sBtn.getAttribute('aria-expanded') === 'false' &&
+                    tInp.value === '' &&
+                    sInp.value === '' &&
+                    document.querySelectorAll('.sentence-item').length === 2 &&
+                    document.querySelectorAll('.section-card').length === 2;
+
+                  // Return to Tab 4 ('Lezione Senza Riassunto 45-61') so subsequent L5 test deletes Tab 4 as expected
+                  const refreshedTabs = Array.from(document.querySelectorAll('.project-tab'));
+                  const tab4Btn = refreshedTabs.find(b => (b.textContent || '').includes('45-61')) || refreshedTabs[refreshedTabs.length - 1];
+                  tab4Btn.click();
+                  await new Promise(r => setTimeout(r, 100));
+
+                  done({
+                    tab3InitiallyClosed,
+                    tOpenedAndFocused,
+                    tFilteredUpperCount,
+                    tUpperHighlightPreservesCase,
+                    tClosedOnEscape,
+                    sOpenedAndFocused,
+                    sCarnotMatchedAndNumberPreserved,
+                    sMergeDisabledWhileNextFiltered,
+                    sNoMatchesShown,
+                    tab2SummaryIsolated,
+                    tab3SummaryRestored,
+                    sClosedAndResetOnEyeglassClick,
+                    tMergeEnabledWhileBelowEditing,
+                    tMergeDisabledAfterBelowCancel,
+                    tNativeSearchClearKeepsBarOpen,
+                    sMergeEnabledWhileBelowEditing,
+                    sMergeDisabledAndCrossTagHighlighted,
+                    lightModeMarkVisible,
+                    narrow200ItEyeglassLeftOfExport,
+                    reopenedFromLibraryClosedByDefault,
+                  });
+                })().catch(e => done({ error: String(e) }));
+                """
+            )
+            assert eyeglass_search_e2e == {
+                "tab3InitiallyClosed": True,
+                "tOpenedAndFocused": True,
+                "tFilteredUpperCount": 1,
+                "tUpperHighlightPreservesCase": True,
+                "tClosedOnEscape": True,
+                "sOpenedAndFocused": True,
+                "sCarnotMatchedAndNumberPreserved": True,
+                "sMergeDisabledWhileNextFiltered": True,
+                "sNoMatchesShown": True,
+                "tab2SummaryIsolated": True,
+                "tab3SummaryRestored": True,
+                "sClosedAndResetOnEyeglassClick": True,
+                "tMergeEnabledWhileBelowEditing": True,
+                "tMergeDisabledAfterBelowCancel": True,
+                "tNativeSearchClearKeepsBarOpen": True,
+                "sMergeEnabledWhileBelowEditing": True,
+                "sMergeDisabledAndCrossTagHighlighted": True,
+                "lightModeMarkVisible": True,
+                "narrow200ItEyeglassLeftOfExport": True,
+                "reopenedFromLibraryClosedByDefault": True,
+            }, f"Collapsible eyeglass case-insensitive Transcript+Summary search E2E check failed: {eyeglass_search_e2e!r}"
+
+            # L5. Verify Tab-Only Delete Confirmation Modal (#delete-project-dialog) in BOTH Italian ("si" / "Sì" & variations)
+            # and English ("yes" / "YES"), permanently deleting data only when the language-appropriate confirmation word is typed!
+            delete_confirm_e2e = client.execute_async_js(
+                """
+                const done = arguments[0];
+                (async () => {
+                  const dlg = document.getElementById('delete-project-dialog');
+                  const inp = document.getElementById('input-delete-project-confirm');
+                  const confirmBtn = document.getElementById('btn-confirm-delete-project');
+                  const cancelBtn = document.getElementById('btn-cancel-delete-project');
+                  const form = document.getElementById('form-delete-project-confirm');
+                  const errBox = document.getElementById('delete-project-inline-error');
+
+                  // 1) Switch UI language to English ('en') first and attempt to delete active Tab 4
+                  document.getElementById('btn-open-appearance').click();
+                  document.getElementById('btn-ui-lang-en').click();
+                  document.getElementById('appearance-dialog').close();
+
+                  const tabsBefore = document.querySelectorAll('.project-tab').length;
+                  document.querySelector('.project-tab.active [data-delete-tab]').click();
+                  await new Promise(r => setTimeout(r, 40));
+
+                  const enModalOpened = dlg.open;
+                  const enWarningText = dlg.textContent || '';
+                  const enMentionsLostAndUnretrievable =
+                    /lost/i.test(enWarningText) && /retriev/i.test(enWarningText);
+                  const initiallyDisabled = confirmBtn.disabled === true;
+
+                  // In English UI, typing "si" or "Sì" MUST stay disabled and pressing Enter MUST show inline error without deleting!
+                  inp.value = 'Sì';
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const siRejectedInEn = confirmBtn.disabled === true;
+                  inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+                  const enInvalidShowsError = !errBox.classList.contains('hidden') && dlg.open;
+
+                  // Cancel button closes popup without deleting Tab 4
+                  cancelBtn.click();
+                  await new Promise(r => setTimeout(r, 60));
+                  const tabsAfterCancel = document.querySelectorAll('.project-tab').length;
+
+                  // 2) Switch UI language to Italian ('it'), open an unsaved inline sentence editor on Tab 4,
+                  // then click tab delete button, verify "yes" is rejected in Italian, verify "si", "Sì", "SÌ", "sí", "si'"
+                  // all enable confirmation, and submit with "Sì"!
+                  document.getElementById('btn-open-appearance').click();
+                  document.getElementById('btn-ui-lang-it').click();
+                  document.getElementById('appearance-dialog').close();
+
+                  document.querySelectorAll('[data-edit-sentence]')[0].click();
+                  document.querySelector('.sentence-item textarea').value = 'Bozza aperta durante eliminazione definitiva';
+
+                  document.querySelector('.project-tab.active [data-delete-tab]').click();
+                  await new Promise(r => setTimeout(r, 40));
+                  const itWarningText = dlg.textContent || '';
+                  const itMentionsLostAndUnretrievable =
+                    /persi/i.test(itWarningText) && /recuperat/i.test(itWarningText);
+
+                  inp.value = 'yes';
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
+                  const yesRejectedInIt = confirmBtn.disabled === true;
+
+                  let allItVariationsAccepted = true;
+                  for (const variant of ['si', 'Si', 'SI', 'sì', 'Sì', 'SÌ', 'sí', \"si'\"]) {
+                    inp.value = variant;
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                    if (confirmBtn.disabled) {
+                      allItVariationsAccepted = false;
+                    }
+                  }
+
+                  inp.value = 'Sì';
+                  inp.dispatchEvent(new Event('input', { bubbles: true }));
+                  form.requestSubmit();
+                  await new Promise(r => setTimeout(r, 220));
+
+                  const tabsAfterItDelete = document.querySelectorAll('.project-tab').length;
+                  const projsAfterItDelete = (await (await fetch('/api/projects')).json()).projects.length;
+
+                  // 3) Switch back to English ('en'), test closing a tab via × while rename input is focused,
+                  // then delete loaded-media project from stacked #library-dialog + #delete-project-dialog with zero stale 404 PUTs!
+                  document.getElementById('btn-open-appearance').click();
+                  document.getElementById('btn-ui-lang-en').click();
+                  document.getElementById('appearance-dialog').close();
+
+                  const recordedStatuses = [];
+                  const origFetchDel = window.fetch.bind(window);
+                  window.fetch = async (url, opts) => {
+                    const resp = await origFetchDel(url, opts);
+                    recordedStatuses.push({ method: (opts?.method || 'GET').toUpperCase(), url: String(url), status: resp.status });
+                    return resp;
+                  };
+
+                  let yesEnabledInEn = false;
+                  let tabsAfterEnDelete = 0;
+                  let projsAfterEnDelete = 0;
+                  let noStale404OnLibraryDelete = false;
+                  try {
+                    // Ensure active Tab 3's media is loaded, switch to '+ New Lecture', then delete Tab 3 from #library-dialog!
+                    document.getElementById('btn-new-lecture-tab').click();
+                    await new Promise(r => setTimeout(r, 60));
+                    document.getElementById('btn-open-library').click();
+                    await new Promise(r => setTimeout(r, 80));
+                    const libDelBtns = document.querySelectorAll('[data-lib-del]');
+                    libDelBtns[libDelBtns.length - 1].click();
+                    await new Promise(r => setTimeout(r, 40));
+                    inp.value = '  YES  ';
+                    inp.dispatchEvent(new Event('input', { bubbles: true }));
+                    yesEnabledInEn = confirmBtn.disabled === false;
+                    form.requestSubmit();
+                    await new Promise(r => setTimeout(r, 220));
+                    document.getElementById('library-dialog').close();
+
+                    // Switch back to remaining open project tab -> pauseAndSaveCurrentPlayer() must NOT fire a stale PUT 404!
+                    document.querySelector('.project-tab')?.click();
+                    await new Promise(r => setTimeout(r, 140));
+
+                    tabsAfterEnDelete = document.querySelectorAll('.project-tab').length;
+                    projsAfterEnDelete = (await (await origFetchDel('/api/projects')).json()).projects.length;
+                    noStale404OnLibraryDelete = recordedStatuses.every(r => r.status < 400);
+                  } finally {
+                    window.fetch = origFetchDel;
+                  }
+
+                  done({
+                    enModalOpened,
+                    enMentionsLostAndUnretrievable,
+                    initiallyDisabled,
+                    siRejectedInEn,
+                    enInvalidShowsError,
+                    cancelPreservedTabs: tabsAfterCancel === tabsBefore,
+                    itMentionsLostAndUnretrievable,
+                    yesRejectedInIt,
+                    allItVariationsAccepted,
+                    itDeletedTabAndDb:
+                      tabsAfterItDelete === tabsBefore - 1 &&
+                      projsAfterItDelete === tabsBefore - 1,
+                    yesEnabledInEn,
+                    enDeletedTabAndDb:
+                      tabsAfterEnDelete === tabsBefore - 2 &&
+                      projsAfterEnDelete === tabsBefore - 2 &&
+                      noStale404OnLibraryDelete,
+                  });
+                })().catch(e => done({ error: String(e) }));
+                """
+            )
+            assert delete_confirm_e2e == {
+                "enModalOpened": True,
+                "enMentionsLostAndUnretrievable": True,
+                "initiallyDisabled": True,
+                "siRejectedInEn": True,
+                "enInvalidShowsError": True,
+                "cancelPreservedTabs": True,
+                "itMentionsLostAndUnretrievable": True,
+                "yesRejectedInIt": True,
+                "allItVariationsAccepted": True,
+                "itDeletedTabAndDb": True,
+                "yesEnabledInEn": True,
+                "enDeletedTabAndDb": True,
+            }, f"Permanent delete confirmation dialog E2E check failed: {delete_confirm_e2e!r}"
 
             # Verify missing-FFmpeg startup banner appears immediately when app opens without ffmpeg
             missing_ff_port = find_free_port()

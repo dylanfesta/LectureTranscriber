@@ -304,7 +304,18 @@ assert.deepEqual(
 assert.deepEqual(
   { ...core.resolveSectionDraftSave(sampleSec, "Nuovo Titolo", "   ") },
   { shouldSave: false, nextTitle: sampleSec.title, nextMarkdown: sampleSec.markdown_text },
-  "Empty markdown body must not overwrite section with blank content"
+  "Empty markdown body must not overwrite non-empty section with blank content during implicit auto-save"
+);
+assert.deepEqual(
+  {
+    ...core.resolveSectionDraftSave(
+      { title: "New Section", markdown_text: "" },
+      "Slide 3: Entropia",
+      "   "
+    ),
+  },
+  { shouldSave: true, nextTitle: "Slide 3: Entropia", nextMarkdown: "" },
+  "Editing title on a newly-created empty section must auto-save even while markdown is still empty"
 );
 assert.deepEqual(
   { ...core.resolveSectionDraftSave(sampleSec, "Slide 1–2: Termodinamica", sampleSec.markdown_text) },
@@ -590,4 +601,742 @@ for (const relPage of navPages) {
   }
 }
 
-console.log(`✓ Frontend test suite passed (${enKeys.length} EN/IT keys, ${checkedAttrs} HTML bindings, ${navPages.length} bilingual EN/IT docs pages, XSS, multi-line Markdown, single-block draft resolution, simplified auth/options, CC0/repo/Antigravity credits & sync verified).`);
+// 14. Verify API key sanitizer & validator (cleans quotes/backticks/Bearer, rejects prose/stray quotes/non-ASCII)
+assert.deepEqual(
+  { ...core.sanitizeApiKeyInput('  "sk-or-v1-abc123"  ') },
+  { ok: true, key: "sk-or-v1-abc123", errorKey: null }
+);
+assert.deepEqual(
+  { ...core.sanitizeApiKeyInput("`sk-or-v1-abc123`") },
+  { ok: true, key: "sk-or-v1-abc123", errorKey: null }
+);
+assert.deepEqual(
+  { ...core.sanitizeApiKeyInput("Authorization: Bearer 'sk-or-v1-abc123'") },
+  { ok: true, key: "sk-or-v1-abc123", errorKey: null }
+);
+assert.deepEqual(
+  { ...core.sanitizeApiKeyInput("my key is `sk-or-v1-abc123`") },
+  { ok: false, key: "", errorKey: "auth_err_key_whitespace" }
+);
+assert.deepEqual(
+  { ...core.sanitizeApiKeyInput('sk-or-v1-"abc123') },
+  { ok: false, key: "", errorKey: "auth_err_key_quotes" }
+);
+assert.deepEqual(
+  { ...core.sanitizeApiKeyInput("sk-or-v1-abc\u2026123") },
+  { ok: false, key: "", errorKey: "auth_err_key_non_ascii" }
+);
+assert.deepEqual(
+  { ...core.sanitizeApiKeyInput('""') },
+  { ok: false, key: "", errorKey: "auth_err_key_empty" }
+);
+
+// 15. Verify integer-second block creation & retiming slider constraints (exact task example: 45s & 1:01 -> 46..60)
+assert.deepEqual(
+  { ...core.computeNewBlockTimeBounds(45, 61, 180, 50) },
+  { canCreate: true, minSec: 46, maxSec: 60, defaultSec: 50 },
+  "Block at 45s with block below at 1:01 (61s) must constrain created block strictly to integer seconds 46..60 (1:00)"
+);
+assert.deepEqual(
+  { ...core.computeNewBlockTimeBounds(45.8, 61.9, 180, 70) },
+  { canCreate: true, minSec: 46, maxSec: 60, defaultSec: 60 },
+  "Fractional timestamps must floor cleanly to integer bounds 46..60 and clamp defaultSec to maxSec"
+);
+assert.deepEqual(
+  { ...core.computeNewBlockTimeBounds(45, 47, 180, 45.2) },
+  { canCreate: true, minSec: 46, maxSec: 46, defaultSec: 46 },
+  "Tight 2s gap (45s and 47s) leaves single valid integer second 46s"
+);
+assert.deepEqual(
+  { ...core.computeNewBlockTimeBounds(45, 46, 180, 45.5) },
+  { canCreate: false, minSec: 46, maxSec: 45, defaultSec: null },
+  "Adjacent 1s blocks (45s and 46s) have no integer second between them and must disable creation"
+);
+assert.deepEqual(
+  { ...core.computeNewBlockTimeBounds(45.1, 45.9, 180, 45.5) },
+  { canCreate: false, minSec: 46, maxSec: 44, defaultSec: null },
+  "Sub-second blocks in same second (45.1s and 45.9s) must disable creation"
+);
+assert.deepEqual(
+  { ...core.computeNewBlockTimeBounds(45, null, 120.7, 52.3) },
+  { canCreate: true, minSec: 46, maxSec: 120, defaultSec: 52 },
+  "Creating below the last block uses integer floor of lecture duration"
+);
+assert.deepEqual(
+  { ...core.computeNewBlockTimeBounds(120, null, 120.7, 120.7) },
+  { canCreate: false, minSec: 121, maxSec: 120, defaultSec: null },
+  "Block already at final integer second of lecture duration must forbid creating blocks past lecture end"
+);
+assert.deepEqual(
+  { ...core.computeSectionTimeBounds(0, null, 120) },
+  { canAdjust: true, minSec: 1, maxSec: 119, defaultSec: 60 },
+  "Splitting a 1-section 0..120s lecture constrains new section slider to integer seconds 1..119"
+);
+assert.deepEqual(
+  { ...core.computeSectionTimeBounds(119, null, 120) },
+  { canAdjust: false, minSec: 120, maxSec: 119, defaultSec: null },
+  "Trailing 1s section [119..120] at lecture end must forbid infinite section creation past 120s"
+);
+assert.deepEqual(
+  { ...core.computeExistingBlockTimeBounds(45, 61, 180) },
+  { canAdjust: true, minSec: 46, maxSec: 60 }
+);
+assert.deepEqual(
+  { ...core.computeExistingBlockTimeBounds(null, 4.0, 180) },
+  { canAdjust: true, minSec: 0, maxSec: 3 }
+);
+
+// 16. Verify 3-column resize & snap-to-close step math (resistance at minColPx, snap below snapClosePx, reopen hysteresis)
+assert.deepEqual(
+  {
+    ...core.computeColumnResizeStep({
+      startLeftPx: 450,
+      startRightPx: 450,
+      dx: 80,
+      minColPx: 200,
+      snapClosePx: 110,
+      snapReopenPx: 145,
+    }),
+  },
+  { snappedSide: null, nearSnapSide: null, leftPx: 530, rightPx: 370 }
+);
+assert.deepEqual(
+  {
+    ...core.computeColumnResizeStep({
+      startLeftPx: 450,
+      startRightPx: 450,
+      dx: -290, // desiredLeft = 160 (< 200 minColPx, > 110 snapClosePx)
+      minColPx: 200,
+      snapClosePx: 110,
+      snapReopenPx: 145,
+    }),
+  },
+  { snappedSide: null, nearSnapSide: "left", leftPx: 200, rightPx: 700 },
+  "Dragging between snapClosePx and minColPx holds minColPx with near-snap tension"
+);
+assert.deepEqual(
+  {
+    ...core.computeColumnResizeStep({
+      startLeftPx: 450,
+      startRightPx: 450,
+      dx: -360, // desiredLeft = 90 (<= 110 snapClosePx)
+      minColPx: 200,
+      snapClosePx: 110,
+      snapReopenPx: 145,
+    }),
+  },
+  { snappedSide: "left", nearSnapSide: null, leftPx: 0, rightPx: 900 },
+  "Dragging past snapClosePx snaps left column completely closed"
+);
+assert.deepEqual(
+  {
+    ...core.computeColumnResizeStep({
+      startLeftPx: 450,
+      startRightPx: 450,
+      dx: -320, // desiredLeft = 130 (< 145 snapReopenPx while already snapped left)
+      minColPx: 200,
+      snapClosePx: 110,
+      snapReopenPx: 145,
+      prevSnappedSide: "left",
+    }),
+  },
+  { snappedSide: "left", nearSnapSide: null, leftPx: 0, rightPx: 900 },
+  "Hysteresis keeps column snapped closed until dragged past snapReopenPx"
+);
+assert.deepEqual(
+  {
+    ...core.computeColumnResizeStep({
+      startLeftPx: 450,
+      startRightPx: 450,
+      dx: -280, // desiredLeft = 170 (>= 145 snapReopenPx)
+      minColPx: 200,
+      snapClosePx: 110,
+      snapReopenPx: 145,
+      prevSnappedSide: "left",
+    }),
+  },
+  { snappedSide: null, nearSnapSide: "left", leftPx: 200, rightPx: 700 },
+  "Dragging back past snapReopenPx snaps column back open"
+);
+assert.deepEqual(
+  {
+    ...core.computeColumnResizeStep({
+      startLeftPx: 450,
+      startRightPx: 450,
+      dx: 370, // desiredRight = 80 (<= 110 snapClosePx)
+      minColPx: 200,
+      snapClosePx: 110,
+      snapReopenPx: 145,
+    }),
+  },
+  { snappedSide: "right", nearSnapSide: null, leftPx: 900, rightPx: 0 },
+  "Dragging right past snapClosePx snaps right column completely closed"
+);
+
+for (const removedId of [
+  "workspace-columns-bar",
+  "btn-toggle-col-player",
+  "btn-toggle-col-transcript",
+  "btn-toggle-col-summary",
+  "btn-reset-columns",
+  "btn-rename-project",
+  "btn-delete-active-project",
+]) {
+  assert.ok(
+    !indexHtml.includes(`id="${removedId}"`),
+    `Removed UI element #${removedId} must not appear in src/index.html`
+  );
+}
+
+for (const wsColId of [
+  "workspace-columns-row",
+  "workspace-col-player",
+  "workspace-col-transcript",
+  "workspace-col-summary",
+  "workspace-collapsed-player",
+  "workspace-collapsed-transcript",
+  "workspace-collapsed-summary",
+  "workspace-resizer-1",
+  "workspace-resizer-2",
+  "workspace-all-closed-state",
+  "delete-project-dialog",
+  "delete-project-modal-title",
+  "delete-project-target-title",
+  "delete-project-warning-text",
+  "form-delete-project-confirm",
+  "input-delete-project-confirm",
+  "delete-project-inline-error",
+  "btn-cancel-delete-project",
+  "btn-confirm-delete-project",
+]) {
+  assert.ok(
+    indexHtml.includes(`id="${wsColId}"`),
+    `Missing workspace/dialog element #${wsColId} in src/index.html`
+  );
+}
+assert.ok(
+  indexHtml.includes('aria-describedby="delete-project-warning-text delete-project-inline-error"'),
+  "#input-delete-project-confirm must reference warning text and inline error via aria-describedby"
+);
+
+// 17. Verify collapsed column vertical handle bar pull-to-expand math
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "left",
+      dx: -20, // < 36px snapOpenPx
+      startLeftNeighborPx: 800,
+    }),
+  },
+  {
+    isOpen: false,
+    nearSnap: false,
+    activeNeighbor: "left",
+    expandedPx: 0,
+    neighborPx: 800,
+    pullPx: 20,
+  },
+  "Tiny pull below snapOpenPx keeps collapsed bar closed"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "left",
+      dx: -80, // >= 36px snapOpenPx, < 200px minColPx
+      startLeftNeighborPx: 800,
+    }),
+  },
+  {
+    isOpen: true,
+    nearSnap: true,
+    activeNeighbor: "left",
+    expandedPx: 200,
+    neighborPx: 600,
+    pullPx: 80,
+  },
+  "Pulling collapsed right-edge bar left past snapOpenPx opens at minColPx with nearSnap indicator"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "left",
+      dx: -360,
+      startLeftNeighborPx: 800,
+    }),
+  },
+  {
+    isOpen: true,
+    nearSnap: false,
+    activeNeighbor: "left",
+    expandedPx: 360,
+    neighborPx: 440,
+    pullPx: 360,
+  },
+  "Pulling collapsed right-edge bar left 360px expands column smoothly to 360px"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "left",
+      dx: -20, // pushed back <= 28px snapCloseBackPx while wasOpenedDuringDrag
+      startLeftNeighborPx: 800,
+      wasOpenedDuringDrag: true,
+    }),
+  },
+  {
+    isOpen: false,
+    nearSnap: false,
+    activeNeighbor: "left",
+    expandedPx: 0,
+    neighborPx: 800,
+    pullPx: 20,
+  },
+  "Pushing back to edge mid-drag snaps column back to collapsed vertical bar"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "right",
+      dx: 320,
+      startRightNeighborPx: 900,
+    }),
+  },
+  {
+    isOpen: true,
+    nearSnap: false,
+    activeNeighbor: "right",
+    expandedPx: 320,
+    neighborPx: 580,
+    pullPx: 320,
+  },
+  "Pulling collapsed left-edge Player bar right 320px expands Player to 320px"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "both",
+      dx: -260,
+      startLeftNeighborPx: 600,
+      startRightNeighborPx: 600,
+    }),
+  },
+  {
+    isOpen: true,
+    nearSnap: false,
+    activeNeighbor: "left",
+    expandedPx: 260,
+    neighborPx: 340,
+    pullPx: 260,
+  },
+  "Pulling center collapsed Transcript bar left expands into left neighbor (Player)"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "both",
+      dx: 280,
+      startLeftNeighborPx: 600,
+      startRightNeighborPx: 600,
+    }),
+  },
+  {
+    isOpen: true,
+    nearSnap: false,
+    activeNeighbor: "right",
+    expandedPx: 280,
+    neighborPx: 320,
+    pullPx: 280,
+  },
+  "Pulling center collapsed Transcript bar right expands into right neighbor (Summary)"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "both",
+      dx: -30,
+      startLeftNeighborPx: 600,
+      startRightNeighborPx: 600,
+      openedNeighborSide: "left",
+    }),
+  },
+  {
+    isOpen: true,
+    nearSnap: true,
+    activeNeighbor: "left",
+    expandedPx: 200,
+    neighborPx: 400,
+    pullPx: 30,
+  },
+  "Center bar close hysteresis applies on the currently opened neighbor side (left)"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "both",
+      dx: 30, // crossed 0 from left to right (< 36px snapOpenPx on right)
+      startLeftNeighborPx: 600,
+      startRightNeighborPx: 600,
+      openedNeighborSide: "left",
+    }),
+  },
+  {
+    isOpen: false,
+    nearSnap: false,
+    activeNeighbor: "right",
+    expandedPx: 0,
+    neighborPx: 600,
+    pullPx: 30,
+  },
+  "Crossing dx=0 from left to right must not leak left-side close hysteresis onto unopened right side"
+);
+assert.deepEqual(
+  {
+    ...core.computeCollapsedBarExpandStep({
+      expandSide: "right",
+      dx: 60,
+      startRightNeighborPx: 0, // all 3 columns closed
+    }),
+  },
+  {
+    isOpen: true,
+    nearSnap: false,
+    activeNeighbor: null,
+    expandedPx: 200,
+    neighborPx: 0,
+    pullPx: 60,
+  },
+  "Pulling a collapsed bar when all 3 columns are closed opens it cleanly"
+);
+
+// 18. Verify language-aware permanent delete confirmation validator ("yes" in EN; "si", "Sì" & variations in IT)
+for (const validEn of ["yes", "YES", "Yes", "yEs", "  yes  ", "\tyes\n"]) {
+  assert.equal(
+    core.isValidDeleteConfirmation(validEn, "en"),
+    true,
+    `Expected "${validEn}" to be accepted in English UI`
+  );
+}
+for (const invalidEn of ["", "   ", "no", "y", "ye", "yep", "yeah", "yes!", "si", "sì", "Sì"]) {
+  assert.equal(
+    core.isValidDeleteConfirmation(invalidEn, "en"),
+    false,
+    `Expected "${invalidEn}" to be rejected in English UI`
+  );
+}
+
+for (const validIt of [
+  "si",
+  "Si",
+  "SI",
+  "sI",
+  "  si  ",
+  "sì",
+  "Sì",
+  "SÌ",
+  "sÌ",
+  "s\u0069\u0300", // NFD decomposed "sì"
+  "S\u0049\u0300", // NFD decomposed "SÌ"
+  "sí",
+  "Sí",
+  "SÍ",
+  "s\u0069\u0301", // NFD decomposed "sí"
+  "si'",
+  "Si'",
+  "SI'",
+  "si\u2019",
+  "Si\u2019",
+  "si\u2018",
+  "si`",
+  "si\u00b4",
+  "Si\u00b4",
+  "  Sì  ",
+]) {
+  assert.equal(
+    core.isValidDeleteConfirmation(validIt, "it"),
+    true,
+    `Expected "${validIt}" to be accepted in Italian UI`
+  );
+}
+for (const invalidIt of [
+  "",
+  "   ",
+  "no",
+  "s",
+  "siamo",
+  "sicuro",
+  "sì!",
+  "sì'",
+  "yes",
+  "YES",
+]) {
+  assert.equal(
+    core.isValidDeleteConfirmation(invalidIt, "it"),
+    false,
+    `Expected "${invalidIt}" to be rejected in Italian UI`
+  );
+}
+
+// Verify permanent-loss warning copy in both EN and IT dictionaries
+assert.ok(
+  /lost/i.test(i18n.en.delete_modal_warning) && /retriev/i.test(i18n.en.delete_modal_warning),
+  "English delete_modal_warning must state data will be lost and cannot be retrieved"
+);
+assert.ok(
+  /persi/i.test(i18n.it.delete_modal_warning) && /recuperat/i.test(i18n.it.delete_modal_warning),
+  "Italian delete_modal_warning must state data will be lost and cannot be retrieved"
+);
+
+// 19. Verify collapsible eyeglass search bars (Transcript + Summary, closed by default, left of Export) & case-insensitive search/highlight
+const transcriptHeaderActionsMatch = indexHtml.match(
+  /id="workspace-col-transcript"[\s\S]*?<div class="pane-header-actions">([\s\S]*?)<\/div>/
+);
+assert.ok(transcriptHeaderActionsMatch, "Missing transcript .pane-header-actions in src/index.html");
+const tActionsHtml = transcriptHeaderActionsMatch[1];
+const tToggleIdx = tActionsHtml.indexOf('id="btn-toggle-transcript-search"');
+const tExportIdx = tActionsHtml.indexOf('id="btn-export-transcript"');
+assert.ok(
+  tToggleIdx >= 0 && tExportIdx > tToggleIdx,
+  "#btn-toggle-transcript-search eyeglass button must appear to the left of #btn-export-transcript"
+);
+assert.ok(
+  tActionsHtml.includes("<svg") && tActionsHtml.includes('aria-expanded="false"'),
+  "#btn-toggle-transcript-search must render an eyeglass SVG icon with aria-expanded=\"false\" by default"
+);
+
+const summaryHeaderActionsMatch = indexHtml.match(
+  /id="workspace-col-summary"[\s\S]*?<div class="pane-header-actions">([\s\S]*?)<\/div>/
+);
+assert.ok(summaryHeaderActionsMatch, "Missing summary .pane-header-actions in src/index.html");
+const sActionsHtml = summaryHeaderActionsMatch[1];
+const sToggleIdx = sActionsHtml.indexOf('id="btn-toggle-summary-search"');
+const sExportIdx = sActionsHtml.indexOf('id="btn-export-summary"');
+assert.ok(
+  sToggleIdx >= 0 && sExportIdx > sToggleIdx,
+  "#btn-toggle-summary-search eyeglass button must appear to the left of #btn-export-summary"
+);
+assert.ok(
+  sActionsHtml.includes("<svg") && sActionsHtml.includes('aria-expanded="false"'),
+  "#btn-toggle-summary-search must render an eyeglass SVG icon with aria-expanded=\"false\" by default"
+);
+
+assert.ok(
+  /<div[^>]*class="[^"]*\bpane-subtoolbar\b[^"]*\bhidden\b[^"]*"[^>]*id="transcript-search-toolbar"/.test(
+    indexHtml
+  ),
+  "#transcript-search-toolbar must be closed (.hidden) by default in src/index.html"
+);
+assert.ok(
+  /<div[^>]*class="[^"]*\bpane-subtoolbar\b[^"]*\bhidden\b[^"]*"[^>]*id="summary-search-toolbar"/.test(
+    indexHtml
+  ),
+  "#summary-search-toolbar must be closed (.hidden) by default in src/index.html"
+);
+assert.ok(
+  indexHtml.includes('id="input-transcript-search"') &&
+    indexHtml.includes('id="input-summary-search"'),
+  "Both #input-transcript-search and #input-summary-search must exist in src/index.html"
+);
+
+// Case-insensitive search matching across ASCII, accented Italian Unicode (NFC & NFD), Markdown tokens, and summary sections
+assert.equal(core.matchesCaseInsensitiveSearch("Secondo Principio ed Entropia", ""), true);
+assert.equal(core.matchesCaseInsensitiveSearch("Secondo Principio ed Entropia", "   "), true);
+assert.equal(core.matchesCaseInsensitiveSearch("Secondo Principio ed Entropia", "ENTROPIA"), true);
+assert.equal(core.matchesCaseInsensitiveSearch("Secondo Principio ed Entropia", "secondo principio"), true);
+assert.equal(core.matchesCaseInsensitiveSearch("Secondo Principio ed Entropia", "eNtRoPiA"), true);
+assert.equal(core.matchesCaseInsensitiveSearch("Irreversibilità dei processi", "IRREVERSIBILITÀ"), true);
+assert.equal(
+  core.matchesCaseInsensitiveSearch("Irreversibilita\u0300 dei processi", "IRREVERSIBILITÀ"),
+  true,
+  "NFD decomposed accented text must match NFC uppercase query case-insensitively"
+);
+assert.equal(
+  core.matchesCaseInsensitiveSearch("IRREVERSIBILITÀ DEI PROCESSI", "irreversibilita\u0300"),
+  true,
+  "NFC uppercase accented text must match NFD decomposed lowercase query case-insensitively"
+);
+assert.equal(
+  core.matchesCaseInsensitiveSearch("- **Primo** principio e `dS >= 0`", "PRIMO PRINCIPIO"),
+  true,
+  "Case-insensitive search must also match phrases spanning inline Markdown formatting"
+);
+assert.equal(
+  core.matchesCaseInsensitiveSearch("- **Primo** principio e `dS >= 0`", "ds >= 0"),
+  true
+);
+assert.equal(core.matchesCaseInsensitiveSearch("Primo principio", "Carnot"), false);
+
+const testSummarySection = {
+  title: "Slide 3–4: Ciclo di Carnot",
+  markdown_text: "### Rendimento Termico\n- **Formula**: `eta = 1 - T_c / T_h`\n> Limite *teorico* reversibile",
+};
+assert.equal(core.matchesSectionSearch(testSummarySection, "CICLO DI CARNOT"), true);
+assert.equal(core.matchesSectionSearch(testSummarySection, "ciclo di carnot"), true);
+assert.equal(core.matchesSectionSearch(testSummarySection, "RENDIMENTO TERMICO"), true);
+assert.equal(core.matchesSectionSearch(testSummarySection, "ETA = 1 - T_C / T_H"), true);
+assert.equal(core.matchesSectionSearch(testSummarySection, "limite teorico"), true);
+assert.equal(core.matchesSectionSearch(testSummarySection, "Maxwell"), false);
+
+// Case-insensitive `<mark>` highlighting in section titles and block-level Markdown (preserving original case & escaping XSS)
+const highlightedTitle = core.renderSafeHighlightedText(
+  "Slide 1–2: Entropia <script>x</script> & Calore",
+  "ENTROPIA"
+);
+assert.equal(
+  highlightedTitle,
+  "Slide 1–2: <mark>Entropia</mark> &lt;script&gt;x&lt;/script&gt; &amp; Calore"
+);
+
+const highlightedBlocks = core.renderSafeMarkdownBlocks(
+  `# Slide 1: Termodinamica
+- **Entropia**: \`dS >= 0\` & Irreversibilità
+> Ciclo di *Carnot*
+\`\`\`
+delta_S = Q_rev / T
+\`\`\``,
+  "IRREVERSIBILITÀ"
+);
+assert.ok(
+  highlightedBlocks.includes("<mark>Irreversibilità</mark>"),
+  `Block Markdown must highlight accented matches case-insensitively while preserving original casing: ${highlightedBlocks}`
+);
+const highlightedCodeBlocks = core.renderSafeMarkdownBlocks(
+  "```\ndelta_S = Q_rev / T\n```\n- Formula `dS >= 0`",
+  "q_rev"
+);
+assert.ok(
+  highlightedCodeBlocks.includes("<pre><code>delta_S = <mark>Q_rev</mark> / T</code></pre>"),
+  `Fenced code blocks in summary sections must highlight case-insensitive matches safely: ${highlightedCodeBlocks}`
+);
+const entityBoundaryHighlight = core.renderSafeMarkdownInline(
+  "Condizione 'x' > 0 & gt_flag < 1",
+  "> 0 & GT"
+);
+assert.equal(
+  entityBoundaryHighlight,
+  "Condizione &#39;x&#39; <mark>&gt; 0 &amp; gt</mark>_flag &lt; 1",
+  "Highlighting across HTML special chars (> and &) must never corrupt surrounding HTML entities"
+);
+
+// Single-character case-insensitive highlight (e.g. physics/math symbols Q, q, η, &) without corrupting entities/tags
+assert.equal(
+  core.renderSafeMarkdownInline("Calore `Q > 0` & q_rev", "q"),
+  "Calore <code><mark>Q</mark> &gt; 0</code> &amp; <mark>q</mark>_rev",
+  "1-character search query must highlight case-insensitively inside text and code spans without touching entities"
+);
+assert.equal(
+  core.renderSafeMarkdownInline("Bilancio > 0 & Q < 1", "&"),
+  "Bilancio &gt; 0 <mark>&amp;</mark> Q &lt; 1",
+  "Searching single-character '&' must highlight literal '&' without touching '&gt;' or '&lt;' entities"
+);
+
+// Cross-tag inline Markdown search highlighting (phrases spanning **bold**, *italic*, `code`, and ==highlight==)
+const crossTagInline = core.renderSafeMarkdownInline(
+  "- **Primo** *principio* e `dS >= 0`",
+  "PRIMO PRINCIPIO E DS"
+);
+assert.equal(
+  crossTagInline,
+  "- <strong><mark>Primo</mark></strong><mark> </mark><em><mark>principio</mark></em><mark> e </mark><code><mark>dS</mark> &gt;= 0</code>",
+  "Phrases spanning inline Markdown formatting tags must highlight across tag boundaries with strictly well-formed HTML"
+);
+const crossTagBlocks = core.renderSafeMarkdownBlocks(
+  "- **Primo** principio della termodinamica\n- ==Secondo== principio",
+  "primo principio"
+);
+assert.ok(
+  crossTagBlocks.includes("<li><strong><mark>Primo</mark></strong><mark> principio</mark> della termodinamica</li>"),
+  `Block Markdown list items must highlight phrases spanning **bold** boundaries: ${crossTagBlocks}`
+);
+const crossExistingMark = core.renderSafeMarkdownInline(
+  "Primo ==secondo== principio",
+  "primo secondo principio"
+);
+assert.equal(
+  crossExistingMark,
+  "<mark>Primo </mark><mark>secondo</mark><mark> principio</mark>",
+  "Highlighting across an existing ==highlight== span must never double-nest <mark><mark>"
+);
+
+// Unicode case-folding parity between matchesCaseInsensitiveSearch and highlightEscapedHtmlText (µ <-> μ <-> Μ, σ <-> ς <-> Σ)
+assert.equal(
+  core.matchesCaseInsensitiveSearch("Condensatore da 10 μF e 5 ΜF", "10 µf"),
+  true,
+  "Micro sign µ (U+00B5, AltGr+M) must match Greek mu μ (U+03BC) case-insensitively"
+);
+assert.equal(
+  core.renderSafeMarkdownInline("Condensatore da 10 μF", "10 µf"),
+  "Condensatore da <mark>10 μF</mark>",
+  "Micro sign µ query must highlight Greek mu μ text while preserving original character"
+);
+assert.equal(
+  core.matchesCaseInsensitiveSearch("νόμος fisica", "σ"),
+  true,
+  "Greek sigma σ must match final sigma ς case-insensitively"
+);
+
+// Verify dedicated Light & Dark <mark> contrast tokens and non-wrapping narrow pane-header-actions in src/styles.css
+const stylesCss = fs.readFileSync(path.join(repoRoot, "src", "styles.css"), "utf8");
+assert.ok(
+  stylesCss.includes("--mark-bg:") && stylesCss.includes("--mark-border:") && stylesCss.includes("var(--mark-bg)"),
+  "src/styles.css must define dedicated --mark-bg and --mark-border contrast tokens for search highlights in Dark & Light themes"
+);
+assert.ok(
+  /\.pane-header-actions\s*\{[^}]*flex-wrap:\s*nowrap/s.test(stylesCss),
+  ".pane-header-actions must use flex-wrap: nowrap so the eyeglass button stays strictly to the left of Export at 200px min column width"
+);
+
+// Verify Tauri IPC string-rejection & auth wrong-password error normalization + EN/IT localization
+assert.equal(
+  core.extractErrorMessage("Incorrect password."),
+  "Incorrect password.",
+  "extractErrorMessage must handle raw string rejections from Tauri invoke()"
+);
+assert.equal(
+  core.extractErrorMessage(new Error("HTTP 401")),
+  "HTTP 401",
+  "extractErrorMessage must handle standard Error instances"
+);
+assert.equal(
+  core.extractErrorMessage({ detail: "Corrupted encrypted key file." }),
+  "Corrupted encrypted key file.",
+  "extractErrorMessage must handle structured { detail } error objects"
+);
+assert.equal(
+  core.extractErrorMessage(undefined, "Fallback error"),
+  "Fallback error",
+  "extractErrorMessage must return fallback when error is empty/undefined"
+);
+assert.equal(
+  core.extractErrorMessage(new Error("   "), "Fallback error"),
+  "Fallback error",
+  "extractErrorMessage must return fallback when Error.message is whitespace-only"
+);
+const trEn = (k) => i18n.en[k] || k;
+const trIt = (k) => i18n.it[k] || k;
+assert.equal(
+  core.localizeAuthErrorMessage("Incorrect password.", trEn),
+  i18n.en.auth_err_wrong_password,
+  "Raw Tauri string 'Incorrect password.' must map to localized EN wrong-password notification"
+);
+assert.equal(
+  core.localizeAuthErrorMessage(new Error("Incorrect password."), trIt),
+  i18n.it.auth_err_wrong_password,
+  "Error('Incorrect password.') must map to localized IT wrong-password notification"
+);
+assert.equal(
+  core.localizeAuthErrorMessage("Incorrect current password.", trIt),
+  i18n.it.auth_err_wrong_current_password,
+  "'Incorrect current password.' must map to localized IT message"
+);
+assert.equal(
+  core.localizeAuthErrorMessage("Corrupted encrypted key file.", trEn),
+  "Corrupted encrypted key file.",
+  "Other backend errors must pass through unchanged"
+);
+assert.equal(
+  core.localizeAuthErrorMessage("", trIt),
+  i18n.it.auth_err_unlock_failed,
+  "Empty error must fall back to localized unlock-failed message"
+);
+
+console.log(`✓ Frontend test suite passed (${enKeys.length} EN/IT keys, ${checkedAttrs} HTML bindings, ${navPages.length} bilingual EN/IT docs pages, collapsible eyeglass case-insensitive transcript+summary search, 3-column resize/snap, integer block slider bounds, XSS, multi-line Markdown, single-block draft resolution, simplified auth/options, CC0/repo/Antigravity credits & sync verified).`);

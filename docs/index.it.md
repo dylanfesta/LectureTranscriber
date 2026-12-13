@@ -4,11 +4,15 @@
 
 ## Introduzione
 
-**LectureTranscriber** è un'applicazione desktop multipiattaforma e multi-scheda sviluppata in **Tauri v2 + Rust** per trasformare lezioni universitarie registrate e seminari accademici in uno spazio di studio ispezionabile, sincronizzato e modificabile—utilizzando API cloud Speech-to-Text e LLM su **OpenRouter** (o gateway compatibili), **senza dover scaricare modelli Whisper o modelli pesanti in locale**.
+**LectureTranscriber** è un'applicazione desktop multipiattaforma sviluppata in **Tauri v2 + Rust** per trasformare lezioni universitarie registrate e seminari accademici in uno spazio di studio ispezionabile, sincronizzato e modificabile—utilizzando API cloud Speech-to-Text e LLM su **OpenRouter** (o gateway compatibili), **senza dover scaricare modelli locali**.
 
 Carica le lezioni da **tre formati sorgente**:
 
-1. **Link YouTube** (`youtube.com/watch?v=...`, `youtu.be/...`, `youtube.com/live/...` — scaricati localmente tramite `yt-dlp`, con aggiornamento automatico del binario standalone `yt-dlp` e fallback opzionale ai cookie di sessione del browser).
+!!! info "Richiede API Key"
+Per far funzionare l'applicazione è necessaria una API Key di OpenRouter. Puoi ottenerne una registrandoti su [OpenRouter](https://openrouter.ai/) e aggiungendo una method of payment. Successivamente recati nella sezione API Key e genera una nuova API Key. Infine, imposta un limite di spesa di 2-5$ per non incorrere in costi imprevisti.
+
+
+1. **Link YouTube** (`youtube.com/watch?v=...`, `youtu.be/...`, `youtube.com/live/...` — scaricati localmente tramite `yt-dlp`, con aggiornamento automatico del binario standalone `yt-dlp`).
 2. **File Video Locali** (`.mp4`, `.mkv`, `.webm`, `.mov`, `.avi`, `.m4v`).
 3. **File Audio Locali** (`.mp3`, `.wav`, `.m4a`, `.flac`, `.ogg`, `.opus`, `.aac`).
 
@@ -30,8 +34,8 @@ flowchart LR
 
 ## Punti di Forza
 
-- **Speech-to-Text Interamente via Cloud (Zero Modelli Locali Richiesti)**:
-    - Estrae una traccia vocale compatta mono a 16 kHz tramite `ffmpeg` e suddivide lezioni di più ore in corrispondenza delle pause naturali del docente (`silencedetect`), mantenendo gli offset temporali cumulativi esatti.
+- **Speech-to-Text Interamente via Cloud**:
+    - Estrae automaticamente una traccia vocale compatta mono a 16 kHz tramite `ffmpeg` e suddivide lezioni di più ore in corrispondenza delle pause naturali del docente (`silencedetect`), mantenendo gli offset temporali cumulativi esatti.
     - Preset integrati per **Whisper Large V3 Turbo**, **Whisper Large V3**, **MAI-Transcribe 2.5**, **ElevenLabs Scribe v2** e **NVIDIA Parakeet (TDT 0.6B v3)**.
 - **Italiano e Multilingua in Primo Piano**:
     - Interfaccia utente completamente bilingue (**English `EN`** e **Italiano `IT`**).
@@ -40,11 +44,11 @@ flowchart LR
     - La pulizia LLM indicizzata rimuove intercalari parlati e corregge la terminologia accademica senza mai spostare i timestamp delle frasi né sovrascrivere le modifiche manuali.
     - Riassume le lezioni in sezioni autonome della durata di **almeno 1–2+ minuti di audio ciascuna** (corrispondenti a 1–2 slide o a un sotto-argomento coerente), con preset integrati tra cui **Gemini 4 Hydrogen**, **Gemini 4 Neon**, **Gemini 2.5 Flash**, **GPT-4o Mini**, **Claude 3.5 Haiku** e **Llama 3.3 70B**.
 - **Player Sincronizzato Multi-Scheda a 3 Pannelli, Editor Markdown a Blocco Singolo ed Esportazioni**:
-    - Mantieni aperti più progetti lezione contemporaneamente in schede separate mentre nuove registrazioni vengono trascritte in background.
-    - **Clic singolo** su qualsiasi frase della trascrizione o scheda del riassunto per spostare immediatamente il player a quel punto chiave.
-    - **Evidenziazione discreta della frase attiva** nella trascrizione affiancata a un **avanzamento lento sezione per sezione** nel riassunto.
-    - Modifica testo e Markdown leggero direttamente in linea—un solo blocco è modificabile alla volta, chiudendo e salvando automaticamente il blocco precedente quando ne apri un altro.
-    - Esporta **Trascrizioni** (`.md`, `.txt`, `.srt`), **Riassunti per Sezioni** (`.md`, `.txt`) e **Fotogrammi Video come slide `.png`** direttamente dalla barra del player.
+    - Mantiene aperte più lezioni contemporaneamente in schede separate.
+    - **Clic singolo** clicca su qualsiasi frase della trascrizione o scheda del riassunto per spostare immediatamente il player a quel punto chiave.
+    - **Evidenziazione della frase attiva** nella trascrizione e nel riassunto.
+    - Modifica testo e Markdown  direttamente in linea.
+    - Esporta **Trascrizioni** (`.md`, `.txt`, `.srt`), **Riassunti per Sezioni** (`.md`, `.txt`) e **Fotogrammi Video come immagini `.png`** direttamente dalla barra del player.
 
 ---
 
@@ -59,13 +63,17 @@ flowchart LR
 
 ## Domande Frequenti (FAQ)
 
+### E' gratis?
+
+**Sì e no.** L'applicazione è gratis, ma necessita di una API key per funzionare. Provider come Openrouter offrono la possibilità di pagare a consumo. Però è necessario registrasi e caricare dei crediti.
+
+### Oh no! Allora quanto costa?!?
+
+Nei miei test, trascrivere un video con riassunti etc costa al 30-40 centesimi. Il costo può essere ridotto ulteriormente evitando la pulizia del testo ed i riassunti.
+
 ### Serve una GPU o gigabyte di spazio su disco per modelli Whisper locali?
 
 No! LectureTranscriber funziona esclusivamente **tramite API** per lo Speech-to-Text e il riassunto LLM opzionale. Il tuo computer esegue in locale soltanto `ffmpeg` per estrarre una leggera traccia audio mono a 16 kHz (pochi megabyte per lezione) e `yt-dlp` quando scarichi link da YouTube.
-
-### Posso usare un'unica chiave API sia per lo Speech-to-Text sia per i Riassunti per Sezioni?
-
-Sì. Con **OpenRouter** (il provider predefinito), una singola chiave API `sk-or-v1-...` instrada tutti i 5 modelli Speech-to-Text (`/api/v1/audio/transcriptions`) e tutti i modelli LLM di pulizia e riassunto (`/api/v1/chat/completions`). Puoi anche salvare chiavi aggiuntive per provider diretti (Groq, ElevenLabs Direct, OpenAI o gateway personalizzati) e cambiarle o eliminarle in qualsiasi momento da **⚙ Opzioni → Chiavi API Salvate**.
 
 ### Cosa succede se YouTube blocca i download anonimi di `yt-dlp`?
 
